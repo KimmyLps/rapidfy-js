@@ -88,7 +88,7 @@ test('every file the page and its stylesheet name is served', async () => {
         ...[...page.matchAll(/(?:href|src)="([\w-]+\.\w+)"/g)].map((match) => match[1]),
         ...[...css.matchAll(/url\(([^)]+)\)/g)].map((match) => match[1]),
     ];
-    expect(files).toEqual(expect.arrayContaining(['app.js', 'style.css', 'icon.svg', 'anuphan-thai.woff2']));
+    expect(files).toEqual(expect.arrayContaining(['app.js', 'style.css', 'icon.svg', 'anuphan-thai.woff2', 'jetbrains-mono.woff2']));
     for (const file of files) expect([file, (await request(`/docs/${file}`)).status]).toEqual([file, 200]);
     expect(page).not.toMatch(/ style=|<style/); // The content security policy blocks inline styles.
 });

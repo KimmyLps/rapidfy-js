@@ -65,9 +65,20 @@
                 const shared = (item.parameters || []).map((parameter) => deref(parameter));
                 const own = (operation.parameters || []).map((parameter) => deref(parameter));
                 const parameters = [...shared.filter((a) => !own.some((b) => b.name === a.name && b.in === a.in)), ...own];
-                list.push({ id: `${method}${path}`, path, method, operation, parameters, tag: (operation.tags || [])[0] || 'Endpoints' });
+                list.push({ id: `${method}${path}`, path, method, operation, parameters, tag: (operation.tags || [])[0] });
             }
         }
+        // Without tags, a large API is grouped by the first part of the path that names something.
+        const untagged = list.filter((endpoint) => !endpoint.tag);
+        for (const endpoint of untagged) {
+            const part = endpoint.path.split('/').find((item) => item && !/^(api|v\d+|\{.*\})$/i.test(item));
+            endpoint.tag = untagged.length > 12 && part ? part : 'Endpoints';
+        }
+        // The start that every path shares, such as /api/v1, says nothing in a list.
+        const parts = list.map((endpoint) => endpoint.path.split('/'));
+        let shared = 0;
+        while (parts.length > 1 && parts.every((path) => path.length > shared + 1 && path[shared] === parts[0][shared])) shared++;
+        list.forEach((endpoint, i) => { endpoint.shortPath = `/${parts[i].slice(Math.max(shared, 1)).join('/')}`; });
         // Lines keep one colour everywhere, in the order they first appear.
         const tags = [...new Set(list.map((endpoint) => endpoint.tag))];
         for (const endpoint of list) endpoint.line = tags.indexOf(endpoint.tag) % 6;
@@ -209,7 +220,7 @@
     const heading = (text) => el('h1', { lang: /[\u0e00-\u0e7f]/.test(text) ? 'th' : null }, text);
 
     const linkTo = (endpoint) => `#/${encodeURI(endpoint.id)}`;
-    const nameOf = (endpoint) => endpoint.operation.summary || endpoint.path;
+    const nameOf = (endpoint) => endpoint.operation.summary || endpoint.shortPath;
 
     /** Groups endpoints by line. */
     function byLine(list) {
@@ -218,42 +229,96 @@
         return [...lines];
     }
 
-    const lineList = (list, current) => byLine(list).map(([tag, stops]) => el('div', { 'data-line': String(stops[0].line) },
-        el('h2', { class: 'line-name' }, tag),
-        el('ul', { class: 'stops' }, stops.map((stop) => el('li', { class: 'stop' },
-            el('a', { href: linkTo(stop), 'aria-current': stop.id === current ? 'page' : null },
-                el('span', { class: stop.operation.deprecated ? 'old' : null }, nameOf(stop)),
-                el('small', {}, `${stop.method.toUpperCase()} ${stop.path}`)))))));
+    const LARGE = 40; // Above this many endpoints, lines start folded.
+    const MANY = 30; // Endpoints of one group listed at a time.
+    const opened = new Map(); // Groups the reader opened or closed.
+    const unfolded = new Set(); // Groups listed in full.
 
+    /** The list on the left. Closed groups are not drawn, so hundreds of endpoints stay quick. */
     function drawMap(filter = '') {
         const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-        const visible = endpoints.filter((endpoint) => {
+        const visible = words.length === 0 ? endpoints : endpoints.filter((endpoint) => {
             const text = `${endpoint.method} ${endpoint.path} ${endpoint.operation.summary || ''} ${endpoint.tag}`.toLowerCase();
             return words.every((word) => text.includes(word));
         });
-        $('.lines').replaceChildren(...(visible.length === 0
+        const current = currentId();
+        const box = $('.lines');
+        const top = box.scrollTop;
+        const redraw = (tag) => {
+            drawMap(filter);
+            const button = [...box.querySelectorAll('.group > button')].find((item) => item.dataset.tag === tag);
+            button.focus({ preventScroll: true });
+        };
+        box.replaceChildren(...(visible.length === 0
             ? [el('p', { class: 'note' }, endpoints.length ? 'No endpoint matches. Try part of a path or a method.' : 'No endpoints yet.')]
-            : lineList(visible, currentId())));
+            : byLine(visible).map(([tag, stops]) => {
+                const holdsCurrent = stops.some((stop) => stop.id === current);
+                const open = words.length > 0 || (opened.has(tag) ? opened.get(tag) : holdsCurrent || endpoints.length <= LARGE);
+                const at = stops.findIndex((stop) => stop.id === current);
+                const shown = unfolded.has(tag) || at >= MANY ? stops : stops.slice(0, MANY);
+                return el('div', { class: 'group', 'data-line': String(stops[0].line) },
+                    el('button', { type: 'button', 'data-tag': tag, 'aria-expanded': String(open), onclick: () => { opened.set(tag, !open); redraw(tag); } },
+                        el('span', { title: tag }, tag), el('small', {}, String(stops.length)), el('i', { class: 'chevron' })),
+                    open && el('ul', { class: 'stops' },
+                        shown.map((stop) => el('li', { class: 'stop' },
+                            el('a', { href: linkTo(stop), title: `${stop.method.toUpperCase()} ${stop.path}`, 'aria-current': stop.id === current ? 'page' : null },
+                                el('span', { class: stop.operation.deprecated ? 'old' : null }, nameOf(stop)),
+                                el('small', {}, stop.method.toUpperCase()),
+                                words.length > 0 && stop.operation.summary && el('small', { class: 'path' }, stop.path)))),
+                        shown.length < stops.length && el('li', { class: 'stop' },
+                            el('button', { type: 'button', onclick: () => { unfolded.add(tag); redraw(tag); } }, `Show ${stops.length - shown.length} more`))));
+            })));
+        box.scrollTop = words.length ? 0 : top;
     }
 
-    /** Draws the whole API as a transit map. Narrow screens get the lines as lists. */
+    /** Brings the current endpoint into view without moving the page. */
+    function revealCurrent() {
+        const link = $('.lines [aria-current]');
+        const box = $('.lines');
+        if (!link) return;
+        const offset = link.getBoundingClientRect().top - box.getBoundingClientRect().top;
+        if (offset < 48 || offset > box.clientHeight - 48) box.scrollTop += offset - box.clientHeight / 3;
+    }
+
+    /** Draws the whole API as a transit map. Narrow screens and very wide networks get an index of lines. */
     function drawNetwork(box) {
         const width = box.clientWidth;
-        const wide = width >= 640;
-        const key = wide ? width : 'list';
+        const lines = byLine(endpoints);
+        const wide = width >= 640 && lines.length <= 12;
+        const key = `${wide ? width : 'list'} ${[...box.unfolded || []].join()}`;
         if (!width || box.drawn === key) return; // Hidden, or nothing changed.
+        box.classList.toggle('still', Boolean(box.drawn)); // The map draws itself in only once.
         box.drawn = key;
         box.classList.toggle('list', !wide);
+        const limitOf = (tag, limit) => (endpoints.length <= LARGE || (box.unfolded && box.unfolded.has(tag)) ? Infinity : limit);
+        const more = (tag, stops, limit, props) => el('button', {
+            type: 'button',
+            ...props,
+            onclick() {
+                box.unfolded = new Set(box.unfolded).add(tag);
+                drawNetwork(box);
+                const next = [...box.querySelectorAll('a')].find((link) => link.getAttribute('href') === linkTo(stops[limit]));
+                if (next) next.focus({ preventScroll: true });
+            },
+        }, `${stops.length - limit} more`);
         if (!wide) {
             box.style.height = '';
-            box.replaceChildren(...lineList(endpoints));
+            box.replaceChildren(...lines.map(([tag, stops]) => {
+                const limit = limitOf(tag, 4);
+                return el('div', { 'data-line': String(stops[0].line) },
+                    el('h2', {}, tag),
+                    el('ul', { class: 'stops' },
+                        stops.slice(0, limit).map((stop) => el('li', { class: 'stop' }, el('a', { href: linkTo(stop) },
+                            el('span', { class: stop.operation.deprecated ? 'old' : null }, nameOf(stop)),
+                            el('small', {}, stop.method.toUpperCase(), stop.operation.summary && ` ${stop.path}`)))),
+                        stops.length > limit && el('li', { class: 'stop' }, more(tag, stops, limit))));
+            }));
             return;
         }
 
         const GAP = 11; // Between parallel tracks below the hub.
         const ROW = 118;
         const BEND = 18;
-        const lines = byLine(endpoints);
         const trackX = (i) => 15 + (lines.length - 1 - i) * GAP;
         const left = 15 + lines.length * GAP + 104;
         const room = width - left - 84;
@@ -271,7 +336,9 @@
             // Down from the hub, around the corner at 45 degrees, then along the stations.
             let d = `M${x} 15V${y - BEND}L${x + BEND} ${y}`;
             nodes.push(place(el('h2', { 'data-line': line }, tag), x + BEND + 8, y - 36));
-            stops.forEach((stop, n) => {
+            // One row per line in a large API; its last station opens the rest.
+            const limit = stops.length > perRow ? Math.max(1, limitOf(tag, perRow - 1)) : Infinity;
+            stops.slice(0, limit + 1).forEach((stop, n) => {
                 const row = Math.floor(n / perRow);
                 const column = n % perRow;
                 const forward = row % 2 === 0;
@@ -284,6 +351,10 @@
                 }
                 const stationX = forward ? left + column * STEP : right - column * STEP;
                 d += `H${stationX}`;
+                if (n === limit) {
+                    nodes.push(place(more(tag, stops, limit, { class: 'station', 'data-line': line }), stationX, y));
+                    return;
+                }
                 nodes.push(place(el('a', { class: 'station', href: linkTo(stop), 'data-line': line, title: `${stop.method.toUpperCase()} ${stop.path}` },
                     el('span', { class: stop.operation.deprecated ? 'old' : null }, nameOf(stop)),
                     el('small', {}, stop.method.toUpperCase())), stationX, y));
@@ -713,6 +784,7 @@
         map.classList.toggle('open', open);
         $('.menu').setAttribute('aria-expanded', String(open));
         $('.menu').replaceChildren(icon(open ? 'close' : 'menu'));
+        if (open) revealCurrent();
     }
 
     function closeMenu() {
@@ -726,11 +798,10 @@
         const endpoint = endpoints.find((item) => item.id === id);
         if (endpoint) showEndpoint(endpoint);
         else showOverview();
-        map.querySelectorAll('a').forEach((link) => {
-            if (id && link.getAttribute('href') === `#/${encodeURI(id)}`) link.setAttribute('aria-current', 'page');
-            else link.removeAttribute('aria-current');
-        });
+        if (endpoint && opened.get(endpoint.tag) === false) opened.delete(endpoint.tag); // Always show the current endpoint.
+        drawMap(search.value);
         closeMenu();
+        revealCurrent();
         if (moveFocus) {
             scrollTo(0, 0);
             main.focus({ preventScroll: true });
@@ -760,6 +831,15 @@
         const link = map.querySelector('.stop a');
         if (link) link.click();
     });
+    // Arrow keys walk from the search field through the list.
+    map.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        const stops = [search, ...map.querySelectorAll('.lines a, .lines button')];
+        const next = stops[stops.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1)];
+        if (!next) return;
+        event.preventDefault();
+        next.focus();
+    });
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape') {
             closeMenu();
@@ -780,7 +860,6 @@
         .then((loaded) => {
             spec = loaded;
             endpoints = readEndpoints();
-            drawMap();
             route(false);
         })
         .catch((err) => {

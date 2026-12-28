@@ -45,7 +45,7 @@ function renderErrorPage(req, err, status) {
 :root { color-scheme: light dark; --ink: #14213d; --soft: #56617a; --ground: #fff; --panel: #eef1f6; --stop: #c4152b; --hit: #fbdde1; }
 @media (prefers-color-scheme: dark) { :root { --ink: #e9eefb; --soft: #a3afc9; --ground: #101a30; --panel: #1a2744; --stop: #ff7a87; --hit: #57233a; } }
 * { box-sizing: border-box; }
-body { margin: 0; padding: clamp(1.5rem, 5vw, 4rem); background: var(--ground); color: var(--ink); font: 1rem/1.5 Anuphan, "Segoe UI", "Noto Sans Thai", system-ui, sans-serif; }
+body { margin: 0; padding: clamp(1.5rem, 5vw, 4rem); background: var(--ground); color: var(--ink); font: 1rem/1.5 "JetBrains Mono", ui-monospace, Menlo, Consolas, "Noto Sans Thai", monospace; }
 main { max-width: 62rem; }
 .request { margin: 0; color: var(--soft); overflow-wrap: anywhere; }
 h1 { margin: .5rem 0 2rem; padding-left: 1rem; border-left: 8px solid var(--stop); font-size: clamp(1.5rem, 4vw, 2.5rem); line-height: 1.2; overflow-wrap: anywhere; }
