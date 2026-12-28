@@ -1,31 +1,18 @@
 name: Node.js Package
 
+# Publishes a normal GitHub release, such as v2.0.0, to npm as the latest version.
+# prereleased-package.yml handles prereleases. The version comes from the release tag.
 on:
   release:
-    types: [created]
+    types: [published]
+
+permissions:
+  contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code 🛎️
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Run npm ci 📦
-        run: npm ci
-
-      - name: Run tests 🧪
-        run: npm test
-
   publish-npm:
-    needs: build
+    if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code 🛎️
         uses: actions/checkout@v4
@@ -36,16 +23,20 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org/
 
-      - name: Bump version automatically
-        run: npm version patch
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Authenticate to npm registry
-        run: echo "//registry.npmjs.org/:_authToken=${{ secrets.NPM_TOKEN }}" > ~/.npmrc
-
       - name: Run npm ci 📦
         run: npm ci
+
+      - name: Run tests 🧪
+        run: npm test
+
+      - name: Take the version from the release tag
+        run: |
+          case "$TAG" in
+            *-*) echo "::error::$TAG is a prerelease version. Mark the GitHub release as a prerelease."; exit 1 ;;
+            *) npm version "$TAG" --no-git-tag-version --allow-same-version ;;
+          esac
+        env:
+          TAG: ${{ github.event.release.tag_name }}
 
       - name: Publish package on NPM 📦
         run: npm publish

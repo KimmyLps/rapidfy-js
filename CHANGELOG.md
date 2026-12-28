@@ -47,6 +47,7 @@
 ### Fixed
 
 - `date_format` accepts formats such as `DD/MM/YYYY` and `HH:mm`, and rejects dates that do not exist.
+- `query()` with an array in `IN (?)` returns the matching rows. Before, the driver compared with the text of the array, so it matched nothing.
 - PostgreSQL transactions called a method that the driver does not have.
 - Passwords that contain `:` in `req.basicAuth()`, characters split between network packets in bodies, and Thai text without a charset.
 - Calling `next()` in the last handler answers 404 instead of leaving the request open.

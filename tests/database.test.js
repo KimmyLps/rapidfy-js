@@ -68,3 +68,16 @@ test('connecting: aliases, failures, duplicates and wrong types', async () => {
     expect(failing.log).toEqual(['end']);
     expect(failing.manager.connections).toEqual({});
 });
+
+test('IN (?) gives every item of an array its own placeholder', async () => {
+    const calls = [];
+    const pool = { query: async () => [], execute: async (...args) => { calls.push(args); return [[]]; }, end: async () => {} };
+    const manager = new DatabaseManager(() => ({ createPool: () => pool }));
+    await manager.connect('default', 'mysql', {});
+    await manager.query("SELECT '?' FROM t WHERE a = ? AND b in ( ? ) AND c NOT IN (?) AND d = ? -- IN (?)", [1, [2, 3], [], 4]);
+    await manager.query('INSERT INTO t (tags) VALUES (?)', [['a', 'b']]);
+    expect(calls).toEqual([
+        ["SELECT '?' FROM t WHERE a = ? AND b in ( ?, ? ) AND c NOT IN (NULL) AND d = ? -- IN (?)", [1, 2, 3, 4]],
+        ['INSERT INTO t (tags) VALUES (?)', [['a', 'b']]],
+    ]);
+});

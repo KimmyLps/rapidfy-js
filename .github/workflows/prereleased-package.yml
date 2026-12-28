@@ -1,13 +1,18 @@
 name: Node.js Package Prerelease
 
+# Publishes a GitHub prerelease, such as v2.0.0-beta.0, to npm under the "beta" tag.
+# release-package.yml handles normal releases. The version comes from the release tag.
 on:
   release:
-    types: [prereleased] # Triggers on prerelease events
+    types: [published]
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  publish-npm:
+    if: github.event.release.prerelease
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
 
@@ -17,21 +22,20 @@ jobs:
           node-version: 22
           registry-url: "https://registry.npmjs.org/"
 
-      - name: Bump version to prerelease (beta)
-        run: |
-          npm version prerelease --preid=beta
-          git push origin main --tags
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Authenticate to npm registry
-        run: echo "//registry.npmjs.org/:_authToken=${{ secrets.NPM_TOKEN }}" > ~/.npmrc
-
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Run tests
         run: npm test
+
+      - name: Take the version from the release tag
+        run: |
+          case "$TAG" in
+            *-*) npm version "$TAG" --no-git-tag-version --allow-same-version ;;
+            *) echo "::error::A prerelease needs a tag such as v2.0.0-beta.0, not $TAG"; exit 1 ;;
+          esac
+        env:
+          TAG: ${{ github.event.release.tag_name }}
 
       - name: Publish beta version to npm
         run: npm publish --tag beta

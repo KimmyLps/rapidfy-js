@@ -21,6 +21,29 @@ function loadDriver(type) {
     }
 }
 
+/**
+ * A prepared statement sends an array as JSON text, so `IN (?)` would silently match nothing and
+ * `NOT IN (?)` everything. Gives every item of such an array its own placeholder.
+ */
+function expandLists(sql, values) {
+    if (!Array.isArray(values) || !values.some(Array.isArray)) return [sql, values];
+    const expanded = [];
+    let index = 0;
+    // Strings, quoted names and comments come first, because a ? inside them is not a placeholder.
+    const tokens = /'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|`(?:[^`]|``)*`|\/\*[\s\S]*?\*\/|--\s[^\n]*|#[^\n]*|(\bIN\s*\(\s*)\?(?=\s*\))|\?/gi;
+    const text = sql.replace(tokens, (token, list) => {
+        if (list === undefined && token !== '?') return token;
+        const value = values[index++];
+        if (list === undefined || !Array.isArray(value)) {
+            expanded.push(value);
+            return token;
+        }
+        expanded.push(...value);
+        return list + (value.length ? value.map(() => '?').join(', ') : 'NULL'); // NULL matches no row.
+    });
+    return [text, [...expanded, ...values.slice(index)]];
+}
+
 class DatabaseManager {
     constructor(load = loadDriver) {
         this.connections = {};
@@ -52,6 +75,7 @@ class DatabaseManager {
     async _open(type, config) {
         const driver = this.load(type);
         if (type === 'mongodb') {
+            if (!config || !config.uri) throw new Error('[RapidfyJS DB] MongoDB needs a connection string: { uri: \'mongodb://localhost:27017/shop\' }');
             const client = new driver.MongoClient(config.uri, config.options);
             try {
                 await client.connect();
@@ -155,12 +179,12 @@ class DatabaseManager {
 
     /**
      * Executes a MySQL/MariaDB query as a prepared statement.
-     * @param {string} sql - SQL text with ? placeholders.
+     * @param {string} sql - SQL text with ? placeholders. `IN (?)` takes an array.
      * @param {Array} values
      * @param {string} [name='default'] - Connection name.
      */
     async query(sql, values = [], name = 'default') {
-        const [rows] = await this._require(name, 'mysql', 'query').pool.execute(sql, values);
+        const [rows] = await this._require(name, 'mysql', 'query').pool.execute(...expandLists(sql, values));
         return rows;
     }
 
