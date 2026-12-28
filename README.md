@@ -306,4 +306,4 @@ npm run dev   # Starts examples/v1 with documentation at http://localhost:3000/d
 
 ## License
 
-[MIT](LICENSE). The documentation page includes the [Overpass](https://github.com/RedHatOfficial/Overpass) fonts under the SIL Open Font License and [Swagger UI](https://github.com/swagger-api/swagger-ui) under the Apache License 2.0.
+[MIT](LICENSE). The documentation page includes the [Anuphan](https://github.com/cadsondemak/Anuphan) and [IBM Plex Mono](https://github.com/IBM/plex) fonts under the SIL Open Font License and [Swagger UI](https://github.com/swagger-api/swagger-ui) under the Apache License 2.0.

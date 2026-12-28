@@ -76,3 +76,19 @@ test('the Swagger UI option and a guard', async () => {
 test('broken annotations name the file', () => {
     expect(() => readAnnotations([path.join(__dirname, 'fixtures/broken.yaml')])).toThrow('broken.yaml');
 });
+
+test('every file the page and its stylesheet name is served', async () => {
+    const app = rapidfyJs({ logErrors: false });
+    app.docs({ info: { title: 'Shop' } });
+    const { fetch: request } = await start(app);
+
+    const page = await (await request('/docs/')).text();
+    const css = await (await request('/docs/style.css')).text();
+    const files = [
+        ...[...page.matchAll(/(?:href|src)="([\w-]+\.\w+)"/g)].map((match) => match[1]),
+        ...[...css.matchAll(/url\(([^)]+)\)/g)].map((match) => match[1]),
+    ];
+    expect(files).toEqual(expect.arrayContaining(['app.js', 'style.css', 'icon.svg', 'anuphan-thai.woff2']));
+    for (const file of files) expect([file, (await request(`/docs/${file}`)).status]).toEqual([file, 200]);
+    expect(page).not.toMatch(/ style=|<style/); // The content security policy blocks inline styles.
+});

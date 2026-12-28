@@ -19,6 +19,25 @@
         return node;
     }
 
+    /** Line icons; the paths are fixed, so nothing from the specification reaches them. */
+    const ICONS = {
+        menu: 'M4 7h16M4 12h16M4 17h10',
+        close: 'M6 6l12 12M18 6L6 18',
+        copy: 'M9 9h10v10H9zM5 15V5h10',
+        done: 'M5 12.5l4.5 4.5L19 7.5',
+        sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4',
+        moon: 'M19.5 14.5A8 8 0 019.5 4.5a8 8 0 1010 10z',
+    };
+    const svg = (tag, attributes, ...children) => {
+        const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+        node.append(...children);
+        return node;
+    };
+    const icon = (name) => svg('svg', {
+        viewBox: '0 0 24 24', width: 20, height: 20, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.75, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
+    }, svg('path', { d: ICONS[name] }));
+
     const store = {
         get(key) { try { return JSON.parse(sessionStorage.getItem(`rapidfy-docs-${key}`)); } catch { return null; } },
         set(key, value) { try { sessionStorage.setItem(`rapidfy-docs-${key}`, JSON.stringify(value)); } catch { /* Storage is optional. */ } },
@@ -49,6 +68,9 @@
                 list.push({ id: `${method}${path}`, path, method, operation, parameters, tag: (operation.tags || [])[0] || 'Endpoints' });
             }
         }
+        // Lines keep one colour everywhere, in the order they first appear.
+        const tags = [...new Set(list.map((endpoint) => endpoint.tag))];
+        for (const endpoint of list) endpoint.line = tags.indexOf(endpoint.tag) % 6;
         return list;
     }
 
@@ -60,7 +82,7 @@
             const items = typeOf(deref(schema.items)).join(' or ');
             text = items === 'any' ? 'array' : `array of ${items}`;
         }
-        if (schema.format) text += `, ${schema.format}`;
+        if (schema.format) text += ` (${schema.format})`;
         return text;
     }
 
@@ -135,22 +157,27 @@
 
     function codeBlock(text, { json = false, copy = false, label } = {}) {
         // Colouring a very large response would freeze the page.
-        const pre = el('pre', { tabindex: '0', class: copy ? 'with-copy' : null, 'aria-label': label }, json && text.length < 200000 ? highlight(text) : text);
+        const pre = el('pre', { tabindex: '0', 'aria-label': label }, json && text.length < 200000 ? highlight(text) : text);
         if (!copy) return el('div', { class: 'code' }, pre);
         const button = el('button', {
             type: 'button',
-            class: 'plain',
+            class: 'icon copy',
+            'aria-label': 'Copy',
+            title: 'Copy',
             async onclick() {
                 try {
                     await navigator.clipboard.writeText(text);
-                    button.textContent = 'Copied';
+                    button.replaceChildren(icon('done'));
+                    button.setAttribute('aria-label', 'Copied');
+                    setTimeout(() => {
+                        button.replaceChildren(icon('copy'));
+                        button.setAttribute('aria-label', 'Copy');
+                    }, 1500);
                 } catch {
-                    getSelection().selectAllChildren(pre);
-                    button.textContent = 'Selected';
+                    getSelection().selectAllChildren(pre); // Without clipboard access, select it for the reader.
                 }
-                setTimeout(() => { button.textContent = 'Copy'; }, 1500);
             },
-        }, 'Copy');
+        }, icon('copy'));
         return el('div', { class: 'code' }, pre, button);
     }
 
@@ -159,12 +186,12 @@
             const schema = deref(raw);
             const nested = typeOf(schema)[0] === 'array' ? deref(schema.items) : schema;
             const limits = describeLimits(schema);
+            const description = schema.description || raw.description;
             return el('li', {},
-                el('span', { class: 'field-name' }, name),
-                el('span', { class: 'field-type' }, describeType(schema)),
-                required.includes(name) && el('span', { class: 'need' }, 'required'),
-                (schema.description || raw.description) && el('p', { class: 'hint' }, schema.description || raw.description),
-                limits && el('p', { class: 'hint' }, limits),
+                el('div', {},
+                    el('span', { class: 'field-name' }, name),
+                    el('span', { class: 'field-type' }, describeType(schema), required.includes(name) && [', ', el('span', { class: 'need' }, 'required')])),
+                el('div', {}, description && el('p', {}, description), limits && el('p', { class: 'note' }, limits)),
                 nested.properties && depth < 6 && fieldList(nested.properties, nested.required, depth + 1));
         }));
     }
@@ -173,10 +200,30 @@
         const schema = deref(raw);
         const target = typeOf(schema)[0] === 'array' && schema.items ? deref(schema.items) : schema;
         if (!target.properties) return el('p', { class: 'note' }, describeType(schema));
-        return el('div', {}, target !== schema && el('p', { class: 'hint' }, 'A list of:'), fieldList(target.properties, target.required));
+        return el('div', {}, target !== schema && el('p', { class: 'note' }, 'A list of:'), fieldList(target.properties, target.required));
     }
 
     // ------------------------------------------------------------ Line map
+
+    /** Thai stacks vowels and tone marks, so its headings need more room between lines. */
+    const heading = (text) => el('h1', { lang: /[\u0e00-\u0e7f]/.test(text) ? 'th' : null }, text);
+
+    const linkTo = (endpoint) => `#/${encodeURI(endpoint.id)}`;
+    const nameOf = (endpoint) => endpoint.operation.summary || endpoint.path;
+
+    /** Groups endpoints by line. */
+    function byLine(list) {
+        const lines = new Map();
+        for (const endpoint of list) lines.set(endpoint.tag, [...(lines.get(endpoint.tag) || []), endpoint]);
+        return [...lines];
+    }
+
+    const lineList = (list, current) => byLine(list).map(([tag, stops]) => el('div', { 'data-line': String(stops[0].line) },
+        el('h2', { class: 'line-name' }, tag),
+        el('ul', { class: 'stops' }, stops.map((stop) => el('li', { class: 'stop' },
+            el('a', { href: linkTo(stop), 'aria-current': stop.id === current ? 'page' : null },
+                el('span', { class: stop.operation.deprecated ? 'old' : null }, nameOf(stop)),
+                el('small', {}, `${stop.method.toUpperCase()} ${stop.path}`)))))));
 
     function drawMap(filter = '') {
         const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
@@ -184,18 +231,76 @@
             const text = `${endpoint.method} ${endpoint.path} ${endpoint.operation.summary || ''} ${endpoint.tag}`.toLowerCase();
             return words.every((word) => text.includes(word));
         });
-        const lines = new Map();
-        for (const endpoint of visible) lines.set(endpoint.tag, [...(lines.get(endpoint.tag) || []), endpoint]);
-
-        const current = currentId();
         $('.lines').replaceChildren(...(visible.length === 0
             ? [el('p', { class: 'note' }, endpoints.length ? 'No endpoint matches. Try part of a path or a method.' : 'No endpoints yet.')]
-            : [...lines].map(([tag, stops]) => el('div', {},
-                el('h2', { class: 'line-name' }, tag),
-                el('ul', { class: 'stops' }, stops.map((stop) => el('li', { class: 'stop' },
-                    el('a', { href: `#/${encodeURI(stop.id)}`, 'aria-current': stop.id === current ? 'page' : null },
-                        el('span', { class: stop.operation.deprecated ? 'old' : null }, stop.operation.summary || stop.path),
-                        el('small', {}, el('span', { class: `method ${stop.method}` }, stop.method.toUpperCase()), ` ${stop.path}`)))))))));
+            : lineList(visible, currentId())));
+    }
+
+    /** Draws the whole API as a transit map. Narrow screens get the lines as lists. */
+    function drawNetwork(box) {
+        const width = box.clientWidth;
+        const wide = width >= 640;
+        const key = wide ? width : 'list';
+        if (!width || box.drawn === key) return; // Hidden, or nothing changed.
+        box.drawn = key;
+        box.classList.toggle('list', !wide);
+        if (!wide) {
+            box.style.height = '';
+            box.replaceChildren(...lineList(endpoints));
+            return;
+        }
+
+        const GAP = 11; // Between parallel tracks below the hub.
+        const ROW = 118;
+        const BEND = 18;
+        const lines = byLine(endpoints);
+        const trackX = (i) => 15 + (lines.length - 1 - i) * GAP;
+        const left = 15 + lines.length * GAP + 104;
+        const room = width - left - 84;
+        const longest = Math.max(...lines.map(([, stops]) => stops.length));
+        const STEP = Math.min(232, Math.max(160, room / Math.max(1, longest - 1))); // Between stations.
+        const perRow = Math.max(1, Math.floor(room / STEP + 0.01) + 1);
+        const right = left + (perRow - 1) * STEP;
+
+        const paths = [];
+        const nodes = [];
+        let y = 96;
+        lines.forEach(([tag, stops], i) => {
+            const line = String(stops[0].line);
+            const x = trackX(i);
+            // Down from the hub, around the corner at 45 degrees, then along the stations.
+            let d = `M${x} 15V${y - BEND}L${x + BEND} ${y}`;
+            nodes.push(place(el('h2', { 'data-line': line }, tag), x + BEND + 8, y - 36));
+            stops.forEach((stop, n) => {
+                const row = Math.floor(n / perRow);
+                const column = n % perRow;
+                const forward = row % 2 === 0;
+                if (n > 0 && column === 0) {
+                    // End of the row: the line turns around and comes back below.
+                    const edge = forward ? left : right;
+                    const out = forward ? -80 : 80; // Clear of the station names.
+                    d += `H${edge + out - Math.sign(out) * BEND}L${edge + out} ${y + BEND}V${y + ROW - BEND}L${edge + out - Math.sign(out) * BEND} ${y + ROW}`;
+                    y += ROW;
+                }
+                const stationX = forward ? left + column * STEP : right - column * STEP;
+                d += `H${stationX}`;
+                nodes.push(place(el('a', { class: 'station', href: linkTo(stop), 'data-line': line, title: `${stop.method.toUpperCase()} ${stop.path}` },
+                    el('span', { class: stop.operation.deprecated ? 'old' : null }, nameOf(stop)),
+                    el('small', {}, stop.method.toUpperCase())), stationX, y));
+            });
+            paths.push(svg('path', { d, 'data-line': line, pathLength: 1 }));
+            y += ROW + 14;
+        });
+        const hub = el('div', { class: 'hub' });
+        hub.style.width = `${30 + (lines.length - 1) * GAP}px`;
+        box.style.height = `${y - 24}px`;
+        box.replaceChildren(svg('svg', { width, height: y, 'aria-hidden': 'true' }, ...paths), hub, ...nodes);
+    }
+
+    function place(node, x, y) {
+        node.style.left = `${x}px`;
+        node.style.top = `${y}px`;
+        return node;
     }
 
     const currentId = () => {
@@ -262,7 +367,7 @@
 
     const SNIPPETS = {
         cURL: ({ method, url, headers, body, form }) => [
-            `curl -X ${method} ${quote(url)}`,
+            `curl ${method === 'GET' ? '' : `-X ${method} `}${quote(url)}`,
             ...Object.entries(headers).map(([name, value]) => `-H ${quote(`${name}: ${value}`)}`),
             ...(form || []).map((part) => `-F ${quote(`${part.name}=${part.file ? `@${part.file.name}` : part.value}`)}`),
             ...(body ? [`-d ${quote(body)}`] : []),
@@ -298,9 +403,9 @@
         const log = codeBlock('', { label: 'Events' });
         const pre = log.firstChild;
         output.replaceChildren(
-            el('h2', {}, el('span', { class: 'ok' }, `${response.status} ${response.statusText}`), el('span', { class: 'hint' }, 'live')),
+            el('h2', { class: 'result' }, el('span', { class: 'ok' }, `${response.status} ${response.statusText}`), el('span', { class: 'hint' }, 'live')),
             log,
-            el('p', {}, el('button', { type: 'button', class: 'plain', onclick: () => running && running.abort() }, 'Stop')));
+            el('button', { type: 'button', class: 'plain', onclick: () => running && running.abort() }, 'Stop'));
         const decoder = new TextDecoder();
         const reader = response.body.getReader();
         try {
@@ -315,7 +420,7 @@
             if (err.name !== 'AbortError') throw err;
         }
         output.querySelector('.hint').textContent = 'ended';
-        output.querySelector('p').remove();
+        output.querySelector('.plain').remove();
     }
 
     async function sendRequest(request, output, button) {
@@ -323,8 +428,9 @@
         const controller = new AbortController();
         running = controller;
         button.disabled = true;
-        button.textContent = 'Sending…';
+        button.textContent = 'Sending';
         const started = performance.now();
+        const show = () => output.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
         try {
             let { body } = request;
             if (request.form) {
@@ -334,7 +440,7 @@
             const response = await fetch(request.url, { method: request.method, headers: request.headers, body, signal: controller.signal });
             if (/^text\/event-stream/.test(response.headers.get('content-type') || '')) {
                 button.disabled = false;
-                button.textContent = 'Send request';
+                button.textContent = 'Send';
                 await showStream(response, output);
                 return;
             }
@@ -356,7 +462,7 @@
             }
             const tone = response.ok ? 'ok' : response.status < 400 ? 'moved' : 'bad';
             output.replaceChildren(
-                el('h2', {}, el('span', { class: tone }, `${response.status} ${response.statusText}`), el('span', { class: 'hint' }, `${duration} ms, ${formatSize(blob.size)}`)),
+                el('h2', { class: 'result' }, el('span', { class: tone }, `${response.status} ${response.statusText}`), el('span', { class: 'hint' }, `${duration} ms, ${formatSize(blob.size)}`)),
                 content,
                 el('details', { class: 'answer' }, el('summary', {}, 'Response headers'),
                     codeBlock([...response.headers].map(([name, value]) => `${name}: ${value}`).join('\n'))));
@@ -368,9 +474,10 @@
                 el('p', { class: 'hint' }, err.message));
         } finally {
             if (running === controller) {
+                show();
                 running = null;
                 button.disabled = false;
-                button.textContent = 'Send request';
+                button.textContent = 'Send';
             }
         }
     }
@@ -391,7 +498,7 @@
             });
         if (value !== '' && input.type !== 'file') input.value = value;
         if (required) input.setAttribute('aria-required', 'true');
-        return { input, label: el('label', { class: 'control' }, name, el('span', { class: 'hint' }, hint || (required ? 'required' : 'optional')), input) };
+        return { input, label: el('label', { class: schema.format === 'binary' ? 'control wide' : 'control' }, name, el('span', { class: 'hint' }, hint || (required ? 'required' : 'optional')), input) };
     }
 
     function requestLine(endpoint, form) {
@@ -428,10 +535,18 @@
         const isJson = /json/.test(contentType);
         const value = media.example !== undefined ? media.example : example(schema);
         form.contentType = contentType;
-        form.body = el('textarea', { spellcheck: 'false', autocapitalize: 'off' });
+        form.body = el('textarea', { spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
         form.body.value = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
         form.isJson = isJson;
-        return el('label', { class: 'control' }, 'Body', el('span', { class: 'hint' }, contentType), form.body);
+        const copy = el('pre', { 'aria-hidden': 'true' });
+        // The coloured copy also sets the height, so the editor grows with its text.
+        const paint = () => {
+            const text = `${form.body.value}\n`;
+            copy.replaceChildren(...(isJson && text.length < 50000 ? highlight(text) : [text]));
+        };
+        form.body.addEventListener('input', paint);
+        paint();
+        return el('label', { class: 'control wide' }, 'Body', el('span', { class: 'hint' }, contentType), el('div', { class: 'editor' }, copy, form.body));
     }
 
     function authControls(endpoint, update) {
@@ -464,10 +579,34 @@
         for (const { input } of problems) input.setAttribute('aria-invalid', 'true');
         if (problems.length > 0) {
             const [{ input, text }] = problems;
-            form.button.before(el('p', { class: 'wrong', role: 'alert' }, text));
+            form.bar.after(el('p', { class: 'wrong', role: 'alert' }, text));
             input.focus();
         }
         return problems.length === 0;
+    }
+
+    /** Previous and next endpoint of the same line, like the sign on a platform. */
+    function stationSign(endpoint) {
+        const stops = endpoints.filter((item) => item.tag === endpoint.tag);
+        const at = stops.indexOf(endpoint);
+        if (stops.length === 1) return null;
+        const neighbour = (stop, label) => (stop ? el('a', { href: linkTo(stop), 'aria-label': `${label}: ${nameOf(stop)}` }, nameOf(stop)) : el('span'));
+        return el('nav', { class: `sign${at === 0 ? ' starts' : ''}${at === stops.length - 1 ? ' ends' : ''}`, 'aria-label': endpoint.tag },
+            neighbour(stops[at - 1], 'Previous'), el('b'), neighbour(stops[at + 1], 'Next'));
+    }
+
+    /** On small screens the console is a sheet over the page. */
+    function toggleDeck(open) {
+        const deck = $('.deck');
+        if (!deck || deck.classList.contains('open') === open) return;
+        deck.classList.toggle('open', open);
+        document.querySelectorAll('.backdrop').forEach((node) => node.remove());
+        if (open) {
+            document.body.append(el('div', { class: 'backdrop', onclick: () => toggleDeck(false) }));
+            deck.querySelector('.close button').focus({ preventScroll: true });
+        } else {
+            $('.try button').focus({ preventScroll: true });
+        }
     }
 
     function showEndpoint(endpoint) {
@@ -495,7 +634,9 @@
             snippet.replaceChildren(codeBlock(SNIPPETS[language](buildRequest(endpoint, form)), { copy: true, label: `${language} example` }));
         }
 
-        const output = el('div', { class: 'output', 'aria-live': 'polite' });
+        const output = el('div', { class: 'output', 'aria-live': 'polite' }, el('h2', {}, 'Response'), el('p', { class: 'empty' }, 'Send the request to see the answer here.'));
+        form.button = el('button', { class: 'send', type: 'submit' }, 'Send');
+        form.bar = el('div', { class: 'request' }, line, form.button);
         const formNode = el('form', {
             novalidate: true,
             oninput: update,
@@ -503,76 +644,84 @@
                 event.preventDefault();
                 if (validateForm(form)) sendRequest(buildRequest(endpoint, form), output, form.button);
             },
-        }, authControls(endpoint, update), extra, bodyControls(endpoint, form));
-        form.button = el('button', { class: 'send', type: 'submit' }, 'Send request');
-        formNode.append(form.button);
-        line.addEventListener('input', update);
-        line.addEventListener('keydown', (event) => { if (event.key === 'Enter') formNode.requestSubmit(); });
+        }, form.bar, el('div', { class: 'controls' }, authControls(endpoint, update), extra, bodyControls(endpoint, form)));
 
         const body = deref(operation.requestBody);
         const bodySchema = body.content && Object.values(body.content)[0].schema;
         const listed = endpoint.parameters.filter((parameter) => parameter.in !== 'cookie');
 
-        main.replaceChildren(
-            el('div', { class: 'sign' },
-                el('h1', {}, operation.summary || endpoint.path, operation.deprecated && ' (deprecated)'),
-                line,
-                operation.description && prose(operation.description)),
-            el('div', { class: 'columns' },
-                el('div', {},
-                    listed.length > 0 && el('section', {}, el('h2', {}, 'Parameters'),
-                        fieldList(
-                            Object.fromEntries(listed.map((item) => [item.name, { ...deref(item.schema), description: item.description || deref(item.schema).description || (item.in === 'path' ? 'Part of the path' : item.in === 'header' ? 'Request header' : undefined) }])),
-                            listed.filter((item) => item.required).map((item) => item.name),
-                        )),
-                    bodySchema && el('section', {}, el('h2', {}, 'Body'), schemaView(bodySchema)),
-                    el('section', {}, el('h2', {}, 'Responses'),
-                        Object.entries(operation.responses || {}).map(([code, raw]) => {
-                            const response = deref(raw);
-                            const media = response.content && Object.values(response.content)[0];
-                            const heading = [el('b', { class: /^2/.test(code) ? 'ok' : /^3/.test(code) ? 'moved' : /^[45]/.test(code) ? 'bad' : null }, code), response.description];
-                            if (!media) return el('div', { class: 'answer' }, heading.map((item, i) => (i ? ` ${item}` : item)));
-                            return el('details', { class: 'answer' }, el('summary', {}, heading),
-                                media.example !== undefined && codeBlock(JSON.stringify(media.example, null, 2), { json: true }),
-                                media.schema && schemaView(media.schema));
-                        }))),
-                el('div', {},
-                    el('div', { class: 'console' },
-                        el('section', {}, el('h2', {}, 'Try it'), formNode, output),
-                        el('section', {}, el('h2', {}, 'Use it in code'), el('div', { class: 'tabs', role: 'tablist' }, tabs), snippet)))));
+        const deck = el('aside', { class: 'deck', id: 'deck', 'aria-label': 'Try this endpoint' },
+            el('div', { class: 'close' }, 'Try it', el('button', { type: 'button', class: 'icon', 'aria-label': 'Close', onclick: () => toggleDeck(false) }, icon('close'))),
+            formNode,
+            el('section', {}, output),
+            el('section', {}, el('h2', {}, 'Code'), el('div', { class: 'tabs', role: 'tablist' }, tabs), snippet));
+
+        main.replaceChildren(el('div', { class: 'page', 'data-line': String(endpoint.line) },
+            el('article', { class: 'article' },
+                stationSign(endpoint),
+                heading(nameOf(endpoint)),
+                el('p', { class: 'address' }, el('b', {}, endpoint.method.toUpperCase()), ` ${endpoint.path}`),
+                operation.deprecated && el('p', { class: 'prose bad' }, 'This endpoint is deprecated and may be removed.'),
+                operation.description && prose(operation.description),
+                listed.length > 0 && el('section', {}, el('h2', {}, 'Parameters'),
+                    fieldList(
+                        Object.fromEntries(listed.map((item) => [item.name, { ...deref(item.schema), description: item.description || deref(item.schema).description || { path: 'Part of the path', query: 'Query parameter', header: 'Request header' }[item.in] }])),
+                        listed.filter((item) => item.required).map((item) => item.name),
+                    )),
+                bodySchema && el('section', {}, el('h2', {}, 'Body'), schemaView(bodySchema)),
+                el('section', {}, el('h2', {}, 'Responses'), el('div', {}, Object.entries(operation.responses || {}).map(([code, raw]) => {
+                    const response = deref(raw);
+                    const media = response.content && Object.values(response.content)[0];
+                    const heading = [el('b', { class: /^2/.test(code) ? 'ok' : /^3/.test(code) ? 'moved' : /^[45]/.test(code) ? 'bad' : null }, code), el('span', {}, response.description)];
+                    if (!media) return el('div', { class: 'answer' }, el('div', {}, heading));
+                    return el('details', { class: 'answer' }, el('summary', {}, heading),
+                        media.example !== undefined && codeBlock(JSON.stringify(media.example, null, 2), { json: true, copy: true, label: 'Example' }),
+                        media.schema && schemaView(media.schema));
+                })))),
+            deck,
+            el('div', { class: 'try' }, el('button', { type: 'button', 'aria-controls': 'deck', onclick: () => toggleDeck(true) }, 'Try it'))));
         update();
         document.title = `${operation.summary || endpoint.path} | ${spec.info.title}`;
     }
+
+    const resizer = new ResizeObserver(([entry]) => drawNetwork(entry.target));
 
     function showOverview() {
         const servers = spec.servers || [];
         const select = el('select', { onchange() { store.set('server', select.value); } },
             servers.map((server, i) => el('option', { value: String(i) }, server.description ? `${server.url} (${server.description})` : server.url)));
         select.value = String(store.get('server') || 0);
-        const first = endpoints[0];
+        const network = el('div', { class: 'network' });
         main.replaceChildren(el('div', { class: 'overview' },
-            el('h1', {}, spec.info.title),
-            el('p', { class: 'note' }, `Version ${spec.info.version}, ${endpoints.length} ${endpoints.length === 1 ? 'endpoint' : 'endpoints'}`),
-            spec.info.description && el('section', {}, prose(spec.info.description)),
-            el('section', {}, el('h2', {}, 'Server'), servers.length > 1
-                ? el('label', { class: 'control' }, 'Send requests to', select)
-                : el('p', {}, el('code', {}, baseUrl()))),
-            el('section', {}, el('h2', {}, 'Start here'),
-                first ? el('p', {}, 'Pick an endpoint from the list, fill in the request and send it. Try ', el('a', { href: `#/${encodeURI(first.id)}` }, first.operation.summary || first.path), '.')
-                    : el('p', {}, 'Add a route such as ', el('code', {}, "app.get('/users', handler)"), ' and reload this page.'),
-                el('p', { class: 'note' }, 'For other tools, download the ', el('a', { href: document.documentElement.dataset.spec }, 'OpenAPI document'), '.'))));
+            heading(spec.info.title),
+            spec.info.description && prose(spec.info.description),
+            el('div', { class: 'facts' },
+                servers.length > 1 ? el('label', {}, 'Server ', select) : el('code', {}, baseUrl()),
+                el('span', {}, `Version ${spec.info.version}`),
+                el('a', { href: document.documentElement.dataset.spec }, 'OpenAPI document')),
+            endpoints.length > 0 ? network
+                : el('section', {}, el('h2', {}, 'No endpoints yet'), el('p', {}, 'Add a route such as ', el('code', {}, "app.get('/users', handler)"), ' and reload this page.'))));
+        drawNetwork(network);
+        resizer.disconnect();
+        resizer.observe(network);
         document.title = spec.info.title;
     }
 
     // ------------------------------------------------------------ Page
 
+    function openMenu(open) {
+        map.classList.toggle('open', open);
+        $('.menu').setAttribute('aria-expanded', String(open));
+        $('.menu').replaceChildren(icon(open ? 'close' : 'menu'));
+    }
+
     function closeMenu() {
-        map.classList.remove('open');
-        $('.menu').setAttribute('aria-expanded', 'false');
+        openMenu(false);
     }
 
     function route(moveFocus) {
         if (running) running.abort();
+        toggleDeck(false);
         const id = currentId();
         const endpoint = endpoints.find((item) => item.id === id);
         if (endpoint) showEndpoint(endpoint);
@@ -590,10 +739,11 @@
 
     function setTheme(theme) {
         document.documentElement.dataset.theme = theme;
-        $('.theme').textContent = theme === 'dark' ? 'Light' : 'Dark';
+        $('.theme').replaceChildren(icon(theme === 'dark' ? 'sun' : 'moon'));
         $('.theme').setAttribute('aria-label', `Switch to ${theme === 'dark' ? 'light' : 'dark'} colours`);
     }
 
+    openMenu(false);
     setTheme(store.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
     $('.theme').addEventListener('click', () => {
         const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -601,7 +751,7 @@
         setTheme(theme);
     });
     $('.menu').addEventListener('click', () => {
-        $('.menu').setAttribute('aria-expanded', String(map.classList.toggle('open')));
+        openMenu(!map.classList.contains('open'));
     });
     const search = $('.search input');
     search.addEventListener('input', () => drawMap(search.value));
@@ -611,10 +761,13 @@
         if (link) link.click();
     });
     document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') closeMenu();
+        if (event.key === 'Escape') {
+            closeMenu();
+            toggleDeck(false);
+        }
         if (event.key !== '/' || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
         event.preventDefault();
-        map.classList.add('open');
+        openMenu(true);
         search.focus();
     });
     addEventListener('hashchange', () => { if (spec) route(true); });

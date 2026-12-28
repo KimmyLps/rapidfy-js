@@ -15,7 +15,7 @@ body {
     margin: 0;
     background: var(--ground);
     color: var(--ink);
-    font: 1.125rem/1.55 Overpass, "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
+    font: 1.125rem/1.55 Anuphan, "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
 }
 header { padding: clamp(3rem, 12vh, 7rem) clamp(1.25rem, 8vw, 7rem) 2.5rem; background: var(--sign); color: #ffffff; }
 h1 { margin: 0 0 .75rem; font-size: clamp(2.25rem, 7vw, 4.5rem); font-weight: 750; line-height: 1.05; letter-spacing: -.02em; overflow-wrap: anywhere; }
