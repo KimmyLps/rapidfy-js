@@ -2,6 +2,7 @@
 
 const { compilePath, joinPaths } = require('./path-pattern');
 const { compileSchema, createSchemaValidator } = require('./route-schema');
+const createSocketLayers = require('../websocket/route');
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
 
@@ -54,6 +55,25 @@ class RouterClass {
 
     /** Register a handler for every HTTP method. */
     all(path, ...handlers) { return this._addRoute('ALL', path, handlers); }
+
+    /**
+     * Registers a WebSocket route. Middleware of the application, the router and the route runs first
+     * and can refuse the connection like any other request.
+     * @example app.ws('/chat/:room', requireLogin, (socket, req) => { socket.onMessage((text) => ...); });
+     * @param {string|RegExp} path
+     * @param {...*} args - [options], middleware, and the handler (socket, req) as the last one. Options:
+     *   { schema, origin, protocols, json, maxPayload, maxBuffer, heartbeat }
+     */
+    ws(path, ...args) {
+        if (!isPath(path)) throw new TypeError(`Route path must be a string or RegExp, received ${typeof path}`);
+        const where = `WebSocket ${path}`;
+        const rest = [...args];
+        const options = isOptions(rest[0]) ? rest.shift() : {};
+        const functions = assertHandlers(rest, where);
+        const { first, last } = createSocketLayers(where, options, functions.pop());
+        const checks = options.schema ? [createSchemaValidator(compileSchema(options.schema, where))] : [];
+        return this._push({ type: 'route', method: 'WS', path, handlers: [first, ...checks, ...functions, last], options });
+    }
 
     /**
      * Mounts middleware or routers. Middleware runs before every route of this router,

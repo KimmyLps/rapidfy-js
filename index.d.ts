@@ -2,7 +2,7 @@
 
 import { IncomingMessage, Server, ServerResponse } from 'http';
 import { ListenOptions } from 'net';
-import { Readable } from 'stream';
+import { Duplex, Readable } from 'stream';
 
 export = rapidfyJs;
 
@@ -94,6 +94,8 @@ declare namespace rapidfyJs {
         cookies: Record<string, string>;
         signedCookies: Record<string, string>;
         pathname: string;
+        /** Whether the client asks for a WebSocket connection. */
+        readonly isWebSocket: boolean;
         ip: string;
         protocol: 'http' | 'https';
         readonly secure: boolean;
@@ -157,6 +159,66 @@ declare namespace rapidfyJs {
         sse(options?: { heartbeat?: number }): EventStream;
     }
 
+    // ------------------------------------------------------------ WebSocket
+
+    export type SocketData = string | Uint8Array | ArrayBuffer | object | number | boolean | null;
+
+    export interface Socket {
+        /** The request that opened the connection. */
+        readonly req: Request;
+        readonly closed: boolean;
+        readonly protocol: string;
+        readonly rooms: ReadonlySet<string>;
+        /** Text and bytes are sent as they are, everything else as JSON. False when the connection is closed. */
+        send(data: SocketData): boolean;
+        /** Text arrives as a string (or parsed, with `json: true`), bytes as a Buffer. */
+        onMessage(callback: (data: any, info: { isBinary: boolean }) => unknown): this;
+        onClose(callback: (code: number, reason: string) => unknown): this;
+        join(room: string): this;
+        leave(room: string): this;
+        /** Sends to everyone else in the room and returns how many that were. */
+        broadcast(room: string, data: SocketData): number;
+        /** 1000, or a code of your own from 4000 to 4999. */
+        close(code?: number, reason?: string): void;
+        terminate(): void;
+    }
+
+    export interface Sockets extends Iterable<Socket> {
+        readonly size: number;
+        in(room: string): Socket[];
+        broadcast(room: string, data: SocketData, options?: { except?: Socket }): number;
+    }
+
+    export interface SocketOptions {
+        /** Checked before the connection opens; the clean values are in req.valid. */
+        schema?: { params?: Rules; query?: Rules };
+        /** Websites that may connect. Defaults to the site itself; '*' allows all. */
+        origin?: true | string | RegExp | Array<string | RegExp> | ((origin: string, req: Request) => Awaitable<boolean>);
+        /** Subprotocols, best first. */
+        protocols?: string | string[];
+        /** Parse text messages as JSON. */
+        json?: boolean;
+        /** Largest message a client may send. Defaults to '1mb'. */
+        maxPayload?: Size;
+        /** Cut off a client once this much is waiting for it. Defaults to '16mb'. */
+        maxBuffer?: Size;
+        /** Milliseconds between checks whether the client is still there; 0 turns them off. Defaults to 30000. */
+        heartbeat?: number;
+    }
+
+    export type SocketHandler<Params = any> = (socket: Socket, req: Request<Params>) => unknown;
+
+    // ------------------------------------------------------------ Plugins
+
+    export type PluginFunction<Options = any> = (app: Application, options: Options) => void | Application;
+    export interface PluginObject<Options = any> {
+        name?: string;
+        /** Names of plugins that must be registered first. */
+        requires?: string | string[];
+        register: PluginFunction<Options>;
+    }
+    export type Plugin<Options = any> = PluginFunction<Options> | PluginObject<Options>;
+
     // ------------------------------------------------------------ Router and application
 
     export interface AddRoute<This> {
@@ -177,6 +239,11 @@ declare namespace rapidfyJs {
         head: AddRoute<this>;
         options: AddRoute<this>;
         all: AddRoute<this>;
+        /** WebSocket route. Middleware runs first and can refuse the connection. */
+        ws<Path extends string | RegExp>(path: Path, handler: SocketHandler<PathParams<Path>>): this;
+        ws<Path extends string | RegExp>(path: Path, options: SocketOptions, handler: SocketHandler<PathParams<Path>>): this;
+        ws<Path extends string | RegExp>(path: Path, ...args: [...middleware: Handler[], handler: SocketHandler<PathParams<Path>>]): this;
+        ws<Path extends string | RegExp>(path: Path, options: SocketOptions, ...args: [...middleware: Handler[], handler: SocketHandler<PathParams<Path>>]): this;
         use(...handlers: Array<Handler | Router | Handler[]>): this;
         use(path: string | RegExp, ...handlers: Array<Handler | Router | Handler[]>): this;
         /** Functions with four parameters handle errors. */
@@ -221,12 +288,29 @@ declare namespace rapidfyJs {
         locals: Record<string, any>;
         readonly settings: Required<ApplicationOptions>;
         readonly handleRequest: (req: IncomingMessage, res: ServerResponse) => void;
+        /** For a server of your own: server.on('upgrade', app.handleUpgrade). */
+        readonly handleUpgrade: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
+        /** Open WebSocket connections. */
+        readonly sockets: Sockets;
         listen(port?: number | string, callback?: () => void): Server;
         listen(port: number | string, host: string, callback?: () => void): Server;
         listen(options: ListenOptions, callback?: () => void): Server;
         close(options?: { timeout?: number }): Promise<void>;
         enableGracefulShutdown(options?: { signals?: NodeJS.Signals[]; timeout?: number }): this;
+        /** Runs before the application accepts requests; listen() waits for it. */
+        onStart(hook: () => unknown): this;
+        /** Runs the onStart hooks once, for when you do not call listen(). */
+        ready(): Promise<void>;
         onClose(hook: () => unknown): this;
+        register(plugin: PluginFunction<undefined | {}> | PluginObject<undefined | {}>): this;
+        register<Options>(plugin: Plugin<Options>, options: Options): this;
+        hasPlugin(name: string): boolean;
+        /** Adds methods and getters. Declare them in TypeScript by extending the interfaces of this package. */
+        extend(additions: {
+            app?: Record<string, any> & ThisType<Application>;
+            request?: Record<string, any> & ThisType<Request>;
+            response?: Record<string, any> & ThisType<Response>;
+        }): this;
         onError(handler: (err: any, req: Request, res: Response) => unknown): this;
         onNotFound(handler: Handler): this;
         docs(options?: DocsOptions): this;

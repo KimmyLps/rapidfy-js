@@ -1,0 +1,444 @@
+'use strict';
+
+const http = require('http');
+const net = require('net');
+const { WebSocket, WebSocketServer } = require('ws');
+const rapidfyJs = require('..');
+const { isWebSocketRequest, replayWithoutUpgrade } = require('../src/websocket/upgrade');
+const { start, stopAll } = require('./helpers');
+
+const clients = [];
+afterEach(async () => {
+    jest.restoreAllMocks();
+    clients.splice(0).forEach((client) => client.terminate());
+    await stopAll();
+});
+
+const create = (options) => rapidfyJs({ logErrors: false, ...options });
+
+/** Connects and collects messages. Rejects with the HTTP answer when the server refuses. */
+function connect(server, path, options = {}) {
+    const { protocols, ...rest } = options;
+    const client = new WebSocket(`ws://127.0.0.1:${server.port}${path}`, protocols, rest);
+    clients.push(client);
+    const received = [];
+    const waiting = [];
+    client.on('message', (data, isBinary) => {
+        const message = isBinary ? data : data.toString();
+        if (waiting.length > 0) waiting.shift()(message);
+        else received.push(message);
+    });
+    client.next = () => (received.length > 0 ? Promise.resolve(received.shift()) : new Promise((resolve) => { waiting.push(resolve); }));
+    client.closed = new Promise((resolve) => { client.on('close', (code, reason) => resolve([code, reason.toString()])); });
+    return new Promise((resolve, reject) => {
+        client.on('upgrade', (response) => { client.headers = response.headers; });
+        client.on('open', () => resolve(client));
+        client.on('error', reject);
+        client.on('unexpected-response', (request, response) => {
+            let body = '';
+            response.on('data', (chunk) => { body += chunk; });
+            response.on('end', () => reject(Object.assign(new Error('refused'), { status: response.statusCode, headers: response.headers, body: body && JSON.parse(body) })));
+        });
+    });
+}
+
+const HANDSHAKE = 'Host: a\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n';
+
+describe('messages', () => {
+    test('text, bytes and objects', async () => {
+        const app = create();
+        app.ws('/echo', (socket) => { socket.onMessage((data, { isBinary }) => socket.send(isBinary ? data : { got: data })); });
+        const client = await connect(await start(app), '/echo');
+        client.send('สวัสดี');
+        expect(await client.next()).toBe('{"got":"สวัสดี"}');
+        client.send(Buffer.from([1, 2]));
+        expect(await client.next()).toEqual(Buffer.from([1, 2]));
+    });
+
+    test('messages that arrive while the handler is loading are kept in order', async () => {
+        const app = create();
+        app.ws('/', async (socket) => {
+            await new Promise((resolve) => { setTimeout(resolve, 50); });
+            socket.onMessage((text) => socket.send(text));
+        });
+        const client = await connect(await start(app), '/');
+        client.send('1');
+        client.send('2');
+        expect([await client.next(), await client.next()]).toEqual(['1', '2']);
+    });
+
+    test('too many of them end the connection', async () => {
+        const app = create();
+        app.ws('/', { maxPayload: 10 }, () => new Promise(() => {}));
+        const client = await connect(await start(app), '/');
+        for (let i = 0; i < 5; i++) client.send('12345');
+        expect((await client.closed)[0]).toBe(1008);
+    });
+
+    test('json: true parses, drops __proto__ and refuses anything else', async () => {
+        const app = create();
+        app.ws('/', { json: true }, (socket) => { socket.onMessage((data) => socket.send({ keys: Object.keys(data) })); });
+        const client = await connect(await start(app), '/');
+        client.send('{"a":1,"__proto__":{"b":1}}');
+        expect(await client.next()).toBe('{"keys":["a"]}');
+        client.send('{');
+        expect(await client.closed).toEqual([1007, 'Invalid JSON format']);
+    });
+
+    test('a message over maxPayload ends the connection', async () => {
+        const app = create();
+        app.ws('/', { maxPayload: '1kb' }, (socket) => { socket.onMessage(() => socket.send('no')); });
+        const client = await connect(await start(app), '/');
+        client.send('x'.repeat(1025));
+        expect((await client.closed)[0]).toBe(1009);
+    });
+
+    test('errors in callbacks end only that connection', async () => {
+        const app = rapidfyJs();
+        const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+        app.ws('/', (socket) => {
+            socket.onMessage(async (text) => {
+                if (text === 'client') throw new rapidfyJs.HttpError(403, 'ห้าม'.repeat(30));
+                if (text === 'server') throw new Error('secret');
+                socket.send(text);
+            });
+        });
+        app.ws('/broken', () => { throw new Error('secret'); });
+        const server = await start(app);
+        const [a, b, c] = await Promise.all([connect(server, '/'), connect(server, '/'), connect(server, '/')]);
+        a.send('client');
+        const [code, reason] = await a.closed;
+        expect(code).toBe(1008);
+        expect(reason).toMatch(/^ห้ามห้าม[^\uFFFD]*$/);
+        expect(log).not.toHaveBeenCalled();
+        b.send('server');
+        expect(await b.closed).toEqual([1011, 'Internal Server Error']);
+        expect(await (await connect(server, '/broken')).closed).toEqual([1011, 'Internal Server Error']);
+        expect(log).toHaveBeenCalledTimes(2);
+        c.send('still here');
+        expect(await c.next()).toBe('still here');
+    });
+
+    test('a client that does not read is cut off', async () => {
+        const app = create();
+        let refused;
+        const done = new Promise((resolve) => { refused = resolve; });
+        app.ws('/', { maxBuffer: '1mb' }, (socket) => {
+            const timer = setInterval(() => { if (!socket.send('x'.repeat(1e6))) { clearInterval(timer); refused(app.sockets.size); } }, 1);
+        });
+        const client = await connect(await start(app), '/');
+        client.pause();
+        await done;
+        client.resume();
+        expect((await client.closed)[0]).toBe(1006);
+    });
+});
+
+describe('rooms', () => {
+    test('broadcast reaches the room, without the sender, until someone leaves', async () => {
+        const app = create();
+        app.ws('/rooms/:room', (socket, req) => {
+            socket.join(req.params.room);
+            socket.onMessage((text) => {
+                if (text === 'leave') socket.leave(req.params.room).send('left');
+                else socket.send(`sent to ${socket.broadcast(req.params.room, text)}`);
+            });
+        });
+        const server = await start(app);
+        const [a, b, other] = await Promise.all([connect(server, '/rooms/1'), connect(server, '/rooms/1'), connect(server, '/rooms/2')]);
+        a.send('hi');
+        expect(await a.next()).toBe('sent to 1');
+        expect(await b.next()).toBe('hi');
+        expect(app.sockets.broadcast('1', { all: true })).toBe(2);
+        expect(await a.next()).toBe('{"all":true}');
+        b.send('leave');
+        await b.next();
+        await b.next();
+        expect(app.sockets.in('1')).toHaveLength(1);
+        expect(app.sockets.size).toBe(3);
+        other.close();
+        await other.closed;
+        await new Promise((resolve) => { setTimeout(resolve, 20); });
+        expect(app.sockets.in('2')).toEqual([]);
+        expect(app.sockets.size).toBe(2);
+        expect(app.sockets.broadcast('nobody', 'x')).toBe(0);
+    });
+});
+
+describe('opening a connection', () => {
+    test('middleware of the application, the router and the route can refuse', async () => {
+        const app = create();
+        const auth = rapidfyJs.auth({ secret: 'a'.repeat(32) });
+        const opened = [];
+        const router = rapidfyJs.Router({ prefix: '/staff' });
+        router.use(auth.requireLogin);
+        router.ws('/live', auth.requireRole('admin'), (socket, req) => { opened.push(req.user.sub); socket.send('welcome'); });
+        app.use(router);
+        const server = await start(app);
+        const as = (roles) => ({ headers: { authorization: `Bearer ${auth.sign({ sub: 7, roles })}` } });
+
+        await expect(connect(server, '/staff/live')).rejects.toMatchObject({ status: 401, headers: { 'www-authenticate': 'Bearer' }, body: { message: 'Login required' } });
+        await expect(connect(server, '/staff/live', as(['member']))).rejects.toMatchObject({ status: 403 });
+        expect(opened).toEqual([]);
+        expect(await (await connect(server, '/staff/live', as(['admin']))).next()).toBe('welcome');
+        expect(opened).toEqual([7]);
+    });
+
+    test('a path guard and a rate limit apply too', async () => {
+        const app = create();
+        app.use('/private', () => { throw new rapidfyJs.HttpError(401); });
+        app.use(rapidfyJs.rateLimit({ max: 1 }));
+        app.ws('/private/a', () => {});
+        app.ws('/open', () => {});
+        const server = await start(app);
+        await expect(connect(server, '/%70rivate/a')).rejects.toMatchObject({ status: 401 });
+        await connect(server, '/open');
+        await expect(connect(server, '/open')).rejects.toMatchObject({ status: 429 });
+    });
+
+    test('other websites are refused unless they are listed', async () => {
+        const app = create();
+        app.ws('/', () => {});
+        app.ws('/listed', { origin: ['https://shop.com'] }, () => {});
+        app.ws('/any', { origin: '*' }, () => {});
+        const server = await start(app);
+        await connect(server, '/', { origin: server.base });
+        await expect(connect(server, '/', { origin: 'https://evil.com' })).rejects.toMatchObject({ status: 403 });
+        await expect(connect(server, '/', { origin: 'null' })).rejects.toMatchObject({ status: 403 });
+        await connect(server, '/listed', { origin: 'https://shop.com' });
+        await expect(connect(server, '/listed', { origin: server.base })).rejects.toMatchObject({ status: 403 });
+        await connect(server, '/any', { origin: 'https://evil.com' });
+        // Version 8 sends the origin in another header.
+        await expect(connect(server, '/', { protocolVersion: 8, origin: 'https://evil.com' })).rejects.toMatchObject({ status: 426 });
+    });
+
+    test('validates the path and the query', async () => {
+        const app = create();
+        app.ws('/:id', { schema: { params: { id: 'required|integer' }, query: { name: 'required' } } }, (socket, req) => { socket.send(req.valid); });
+        const server = await start(app);
+        await expect(connect(server, '/x?name=a')).rejects.toMatchObject({ status: 400, body: { errors: { id: expect.any(Array) } } });
+        expect(JSON.parse(await (await connect(server, '/5?name=a')).next())).toEqual({ params: { id: 5 }, query: { name: 'a' } });
+    });
+
+    test('headers and cookies set by middleware reach the client', async () => {
+        const app = create();
+        app.use(rapidfyJs.requestId());
+        app.use((req, res, next) => { res.cookie('a', '1').cookie('b', '2').set('Content-Type', 'text/plain'); return next(); });
+        app.ws('/', () => {});
+        const { headers } = await connect(await start(app), '/');
+        expect(headers['set-cookie']).toHaveLength(2);
+        expect(headers['x-request-id']).toMatch(/-/);
+        expect(headers['content-type']).toBeUndefined();
+    });
+
+    test('protocols', async () => {
+        const app = create();
+        app.ws('/', { protocols: ['v2', 'v1'] }, (socket) => { socket.send(socket.protocol); });
+        const client = await connect(await start(app), '/', { protocols: ['v1', 'v2'] });
+        expect(client.protocol).toBe('v2');
+        expect(await client.next()).toBe('v2');
+    });
+
+    test('static files and a single-page application do not answer instead', async () => {
+        const app = create();
+        app.use(rapidfyJs.static(`${__dirname}/../examples/public`, { spa: true }));
+        app.ws('/', (socket) => { socket.send('root'); });
+        app.ws('/chat', (socket) => { socket.send('chat'); });
+        const server = await start(app);
+        expect(await (await connect(server, '/')).next()).toBe('root');
+        expect(await (await connect(server, '/chat')).next()).toBe('chat');
+        expect((await server.fetch('/')).status).toBe(200);
+    });
+
+    test('logger writes one line', async () => {
+        const app = create();
+        const lines = [];
+        app.use(rapidfyJs.logger({ format: 'json', stream: { write: (line) => lines.push(JSON.parse(line)) } }));
+        app.ws('/ok', () => {});
+        const server = await start(app);
+        await connect(server, '/ok');
+        await expect(connect(server, '/missing')).rejects.toMatchObject({ status: 404 });
+        await new Promise((resolve) => { setTimeout(resolve, 20); });
+        expect(lines.map(({ url, status, aborted }) => [url, status, aborted])).toEqual([['/ok', 101, undefined], ['/missing', 404, undefined]]);
+    });
+
+    test('normal requests to a WebSocket address, and the reverse', async () => {
+        const app = create();
+        app.ws('/live', () => {});
+        app.get('/both', (req, res) => res.send('page'));
+        app.ws('/both', (socket) => { socket.send('socket'); });
+        app.all('/page', (req, res) => res.send('page'));
+        const server = await start(app);
+        const response = await server.fetch('/live');
+        expect([response.status, response.headers.get('upgrade')]).toEqual([426, 'websocket']);
+        expect(await (await server.fetch('/both')).text()).toBe('page');
+        expect((await server.fetch('/both', { method: 'POST' })).headers.get('allow')).toBe('GET, HEAD, OPTIONS');
+        expect(await (await connect(server, '/both')).next()).toBe('socket');
+        await expect(connect(server, '/page')).rejects.toMatchObject({ status: 404 });
+        expect(app.routes().map((route) => route.method)).toContain('WS');
+        app.docs();
+        expect(Object.keys((await server.json('/openapi.json')).body.paths)).toEqual(['/both']);
+    });
+
+    test('broken handshakes get an answer and the server stays up', async () => {
+        const app = create();
+        app.ws('/', () => {});
+        const server = await start(app);
+        expect(await server.raw(`GET / HTTP/1.1\r\n${HANDSHAKE.replace('dGhl', '')}\r\n`)).toMatch(/^HTTP\/1.1 400 /);
+        expect(await server.raw(`GET /%zz HTTP/1.1\r\n${HANDSHAKE}\r\n`)).toMatch(/^HTTP\/1.1 400 /);
+        await connect(server, '/');
+    });
+
+    test('a client that leaves during the middleware does no harm', async () => {
+        const app = create();
+        let opened = false;
+        let finished;
+        const done = new Promise((resolve) => { finished = resolve; });
+        app.use(async (req, res, next) => {
+            await new Promise((resolve) => { setTimeout(resolve, 60); });
+            await next();
+            finished();
+        });
+        app.ws('/', () => { opened = true; });
+        const server = await start(app);
+        const socket = net.connect(server.port, '127.0.0.1', () => {
+            socket.write(`GET / HTTP/1.1\r\n${HANDSHAKE}\r\n`);
+            setTimeout(() => socket.resetAndDestroy(), 20);
+        });
+        await done;
+        expect(opened).toBe(false);
+        expect(app.sockets.size).toBe(0);
+    });
+
+    test('mistakes fail at start-up', () => {
+        const app = create();
+        expect(() => app.ws('/')).toThrow('at least one handler');
+        expect(() => app.ws('/', { orgin: '*' }, () => {})).toThrow("unknown option 'orgin'");
+        expect(() => app.ws('/', { schema: { body: { a: 'required' } } }, () => {})).toThrow('no body');
+        expect(() => app.ws('/', { maxPayload: 'big' }, () => {})).toThrow('Invalid size');
+    });
+});
+
+describe('ending a connection', () => {
+    test('onClose gets the code, also when it is registered too late', async () => {
+        const app = create();
+        const seen = [];
+        let finish;
+        const done = new Promise((resolve) => { finish = resolve; });
+        app.ws('/', async (socket) => {
+            socket.onClose((code, reason) => seen.push([code, reason]));
+            await new Promise((resolve) => { setTimeout(resolve, 60); });
+            socket.join('late');
+            socket.onClose((code) => { seen.push(code); finish(); });
+        });
+        const client = await connect(await start(app), '/');
+        client.close(4001, 'bye');
+        await done;
+        expect(seen).toEqual([[4001, 'bye'], 4001]);
+        expect(app.sockets.in('late')).toEqual([]);
+    });
+
+    test('clients that stop answering are dropped, others stay', async () => {
+        const app = create();
+        app.ws('/', { heartbeat: 40 }, () => {});
+        const server = await start(app);
+        const alive = await connect(server, '/');
+        const dead = await connect(server, '/', { autoPong: false });
+        expect((await dead.closed)[0]).toBe(1006);
+        expect(alive.readyState).toBe(WebSocket.OPEN);
+    });
+
+    test('app.close() says goodbye, then runs the onClose hooks', async () => {
+        const app = create();
+        const order = [];
+        app.onClose(() => { order.push('hook'); });
+        app.ws('/', (socket) => {
+            socket.onClose(async () => {
+                await new Promise((resolve) => { setTimeout(resolve, 30); });
+                order.push('socket');
+            });
+        });
+        const client = await connect(await start(app), '/');
+        await app.close();
+        expect(await client.closed).toEqual([1001, 'Server is shutting down']);
+        expect(order).toEqual(['socket', 'hook']);
+    });
+
+    test('app.close() does not wait for silent clients or unfinished handshakes', async () => {
+        const app = create();
+        app.ws('/', () => {});
+        app.ws('/slow', () => new Promise(() => {}), () => {});
+        const server = await start(app);
+        const open = (path) => new Promise((resolve) => {
+            const socket = net.connect(server.port, '127.0.0.1', () => socket.write(`GET ${path} HTTP/1.1\r\n${HANDSHAKE}\r\n`));
+            socket.on('error', () => {});
+            setTimeout(() => resolve(socket), 50);
+        });
+        await Promise.all([open('/'), open('/slow')]);
+        const before = Date.now();
+        await app.close({ timeout: 100 });
+        expect(Date.now() - before).toBeLessThan(1000);
+    });
+});
+
+describe('servers', () => {
+    test('another WebSocket library can share the server', async () => {
+        const app = create();
+        app.ws('/ours', (socket) => { socket.send('ours'); });
+        const server = await start(app);
+        const wss = new WebSocketServer({ noServer: true });
+        app.server.on('upgrade', (req, socket, head) => {
+            if (req.url === '/theirs') wss.handleUpgrade(req, socket, head, (ws) => ws.send('theirs'));
+        });
+        expect(await (await connect(server, '/theirs')).next()).toBe('theirs');
+        expect(await (await connect(server, '/ours')).next()).toBe('ours');
+    });
+
+    test('works in a server of your own, and with routes added later', async () => {
+        const app = create();
+        const own = http.createServer(app.handleRequest).on('upgrade', app.handleUpgrade);
+        await new Promise((resolve) => { own.listen(0, '127.0.0.1', resolve); });
+        app.ws('/', (socket) => { socket.send('own'); });
+        const client = await connect({ port: own.address().port }, '/');
+        expect(await client.next()).toBe('own');
+        await app.close();
+        expect((await client.closed)[0]).toBe(1001);
+        await expect(connect({ port: own.address().port }, '/')).rejects.toMatchObject({ status: 503 });
+        await new Promise((resolve) => { own.close(resolve); });
+    });
+
+    const H2C = 'POST /data HTTP/1.1\r\nHost: a\r\nConnection: Upgrade, HTTP2-Settings, close\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQAoAAAAAIAAAAA\r\nContent-Type: application/json\r\nContent-Length: 7\r\n\r\n{"a":1}';
+
+    test('a request that offers HTTP/2 is answered normally', async () => {
+        const app = create();
+        app.use(rapidfyJs.json());
+        app.ws('/', () => {});
+        app.post('/data', (req, res) => res.json(req.body));
+        const server = await start(app);
+        expect(await server.raw(H2C)).toMatch(/^HTTP\/1.1 200 [^]*\{"a":1\}$/);
+    });
+
+    test('also where Node.js cannot decide about upgrades itself', async () => {
+        const app = create();
+        app.use(rapidfyJs.json());
+        app.post('/data', (req, res) => res.json({ ...req.body, upgrade: req.headers.upgrade }));
+        const server = http.createServer(app.handleRequest);
+        server.on('upgrade', (req, socket, head) => {
+            expect(isWebSocketRequest(req)).toBe(false);
+            replayWithoutUpgrade(req, socket, head, server);
+        });
+        await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+        const answer = await new Promise((resolve, reject) => {
+            const socket = net.connect(server.address().port, '127.0.0.1', () => {
+                socket.write(H2C.slice(0, -4)); // The body arrives in two parts.
+                setTimeout(() => socket.write(H2C.slice(-4)), 20);
+            });
+            let data = '';
+            socket.on('data', (chunk) => { data += chunk; });
+            socket.on('end', () => resolve(data));
+            socket.on('error', reject);
+        });
+        expect(answer).toMatch(/^HTTP\/1.1 200 [^]*\{"a":1\}$/);
+        await new Promise((resolve) => { server.close(resolve); });
+    });
+});

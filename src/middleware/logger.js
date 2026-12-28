@@ -36,7 +36,7 @@ function logger(options = {}) {
                 url: req.url,
                 httpVersion: req.httpVersion,
                 status: res.statusCode,
-                aborted: res.writableFinished ? undefined : true,
+                aborted: res.writableFinished || res.statusCode === 101 ? undefined : true, // 101: now a WebSocket
                 responseTime: Number((Number(process.hrtime.bigint() - start) / 1e6).toFixed(3)),
                 contentLength: Number(res.getHeader('Content-Length')) || '-',
                 referrer: req.headers.referer || '-',

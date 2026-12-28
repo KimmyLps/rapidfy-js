@@ -9,6 +9,9 @@ const Response = require('./Response');
 const { RouterClass, changes, createLayers, flattenRoutes } = require('./Router');
 const { splitPath, readParams, matchPrefix } = require('./path-pattern');
 const createDocs = require('../docs');
+const { SocketHub } = require('../websocket/SocketHub');
+const { isWebSocketRequest, replayWithoutUpgrade } = require('../websocket/upgrade');
+const { installPlugin, extendApplication } = require('./plugins');
 
 const DEFAULTS = {
     /** Trust X-Forwarded-* headers: true, or the number of proxies in front of the server. */
@@ -52,13 +55,19 @@ class Application extends RouterClass {
         this.server = null;
         /** Shared state, e.g. app.locals.db = pool; available as req.app.locals. */
         this.locals = {};
+        /** Open WebSocket connections: app.sockets.broadcast(room, data). */
+        this.sockets = new SocketHub();
         this.handleRequest = this._handleRequest.bind(this);
+        this.handleUpgrade = this._handleUpgrade.bind(this);
 
         this._notFound = null;
         this._errorHandler = null;
         this._closeHooks = [];
+        this._startHooks = [];
+        this._starting = null;
         this._closing = null;
         this._compiled = null;
+        this._plugins = new Set();
 
         const { settings } = this;
         const app = this;
@@ -94,6 +103,49 @@ class Application extends RouterClass {
     }
 
     /**
+     * Runs before the application accepts requests, e.g. to connect a database. listen() waits for it.
+     * First registered runs first.
+     */
+    onStart(hook) {
+        if (typeof hook !== 'function') throw new TypeError('onStart() needs a function');
+        if (this._starting) throw new Error('onStart() is too late: the application has already started');
+        this._startHooks.push(hook);
+        return this;
+    }
+
+    /** Runs the onStart hooks once. listen() calls it; call it yourself when you use handleRequest without listen(). */
+    ready() {
+        if (!this._starting) {
+            this._starting = (async () => {
+                for (const hook of this._startHooks) await hook();
+            })();
+        }
+        return this._starting;
+    }
+
+    /**
+     * Installs a plugin: a function (app, options), or { name, requires, register(app, options) }.
+     * See the README, "Plugins".
+     */
+    register(plugin, options = {}) {
+        installPlugin(this, plugin, options);
+        return this;
+    }
+
+    hasPlugin(name) {
+        return this._plugins.has(name);
+    }
+
+    /**
+     * Adds methods and getters to this application, its requests or its responses.
+     * @param {{ app?: object, request?: object, response?: object }} additions
+     */
+    extend(additions) {
+        extendApplication(this, additions);
+        return this;
+    }
+
+    /**
      * Serves interactive API documentation generated from the registered routes.
      * @param {object} [options] - See the README, "API documentation".
      */
@@ -115,15 +167,28 @@ class Application extends RouterClass {
     listen(...args) {
         this._compile(); // Report routing mistakes at start-up, not on the first request.
         this.server = http.createServer(
-            { IncomingMessage: this._Request, ServerResponse: this._Response },
+            {
+                IncomingMessage: this._Request,
+                ServerResponse: this._Response,
+                // Other upgrades, such as h2c, are optional for the client: they get a normal answer.
+                shouldUpgradeCallback: (req) => server.listeners('upgrade')
+                    .some((listener) => listener !== this.handleUpgrade || isWebSocketRequest(req)),
+            },
             this.handleRequest,
         );
+        const { server } = this;
+        this._acceptUpgrades(this._compiled);
         this._closing = null;
-        return this.server.listen(...args);
+        if (this._startHooks.length === 0) return server.listen(...args);
+
+        this.ready().then(() => {
+            if (!this._closing) server.listen(...args);
+        }).catch((err) => server.emit('error', err)); // Reported like a port that is already in use.
+        return server;
     }
 
     /**
-     * Stops accepting connections, lets running requests finish, then runs the onClose hooks.
+     * Stops accepting connections, lets running requests finish, closes WebSockets, then runs the onClose hooks.
      * @param {object} [options]
      * @param {number} [options.timeout=10000] - Milliseconds before open connections are cut.
      */
@@ -134,6 +199,14 @@ class Application extends RouterClass {
 
     async _shutDown(timeout) {
         const { server } = this;
+        if (this._starting) {
+            // Whatever is being opened must be there before the hooks below can close it.
+            let timer;
+            const expired = new Promise((resolve) => { timer = setTimeout(resolve, timeout); });
+            await Promise.race([this._starting.catch(() => {}), expired]);
+            clearTimeout(timer);
+        }
+        const socketsClosed = this.sockets._close(timeout);
         if (server && server.listening) {
             await new Promise((resolve) => {
                 const timer = setTimeout(() => server.closeAllConnections(), timeout);
@@ -144,6 +217,8 @@ class Application extends RouterClass {
                 server.closeIdleConnections();
             });
         }
+        await socketsClosed;
+        this._starting = null; // listen() starts everything again.
         const failures = [];
         for (const hook of this._closeHooks) {
             try {
@@ -193,7 +268,52 @@ class Application extends RouterClass {
             tree.add(route);
         }
         this._compiled = { version, before, after, routes, tree };
+        this._acceptUpgrades(this._compiled);
         return this._compiled;
+    }
+
+    /** Without WebSocket routes the server keeps treating upgrade requests as normal ones. */
+    _acceptUpgrades({ routes }) {
+        const { server } = this;
+        if (!server || !routes.some((route) => route.method === 'WS')) return;
+        if (!server.listeners('upgrade').includes(this.handleUpgrade)) server.on('upgrade', this.handleUpgrade);
+    }
+
+    _handleUpgrade(req, socket, head) {
+        // Socket.IO and similar libraries listen on the same server; their requests are left to them.
+        const server = socket.server || this.server;
+        const isShared = Boolean(server) && server.listeners('upgrade').some((listener) => listener !== this.handleUpgrade);
+        if (!isWebSocketRequest(req)) {
+            if (!isShared) replayWithoutUpgrade(req, socket, head, server);
+            return;
+        }
+        if (isShared && !this._hasSocketRoute(req)) return;
+
+        socket.on('error', () => socket.destroy()); // The HTTP server no longer listens for errors here.
+        const { _handshakes: handshakes } = this.sockets;
+        handshakes.add(socket);
+        socket.once('close', () => handshakes.delete(socket));
+
+        // A real response, so that middleware can refuse the connection the way it always does.
+        const res = new this._Response(req);
+        res.shouldKeepAlive = false;
+        res.upgradeHead = head;
+        res.assignSocket(socket);
+        res.once('finish', () => {
+            res.detachSocket(socket);
+            socket.destroySoon();
+            process.nextTick(() => res.emit('close'));
+        });
+        req.isWebSocket = true;
+        this._handleRequest(req, res);
+    }
+
+    _hasSocketRoute(req) {
+        try {
+            return this._compile().tree.lookup(splitPath(readPathname(req.url))).some((route) => route.method === 'WS');
+        } catch {
+            return false;
+        }
     }
 
     _handleRequest(req, res) {
@@ -225,9 +345,9 @@ class Application extends RouterClass {
     _selectPipeline(compiled, req, segments) {
         const { before, after, tree } = compiled;
         const candidates = tree.lookup(segments);
-        const { method } = req;
+        const method = req.isWebSocket ? 'WS' : req.method;
 
-        let matches = candidates.filter((route) => route.method === method || route.method === 'ALL');
+        let matches = candidates.filter((route) => route.method === method || (route.method === 'ALL' && !req.isWebSocket));
         if (method === 'HEAD' && !matches.some((route) => route.method === 'HEAD')) {
             matches = candidates.filter((route) => route.method === 'GET' || route.method === 'ALL');
         }
@@ -260,8 +380,9 @@ class Application extends RouterClass {
     /** Answers requests without a matching route: OPTIONS, 405 or 404. */
     _createFallback(candidates) {
         return (req, res, next) => {
-            if (candidates.length > 0) {
-                const allowed = new Set(candidates.map((route) => route.method));
+            const allowed = new Set(candidates.map((route) => route.method));
+            const hasSocket = allowed.delete('WS');
+            if (allowed.size > 0 && !req.isWebSocket) {
                 if (allowed.has('GET')) allowed.add('HEAD');
                 allowed.add('OPTIONS');
                 res.setHeader('Allow', [...allowed].join(', '));
@@ -271,6 +392,7 @@ class Application extends RouterClass {
                 }
                 throw new HttpError(405, `Method Not Allowed: ${req.method} ${req.pathname}`);
             }
+            if (hasSocket) throw new HttpError(426, 'This address only accepts WebSocket connections', { headers: { Upgrade: 'websocket', Connection: 'Upgrade' } });
             if (this._notFound) return this._notFound(req, res, next);
             throw new HttpError(404, `Not Found: ${req.method} ${req.url}`);
         };

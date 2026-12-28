@@ -22,7 +22,7 @@ function serveStatic(root, options = {}) {
     const { index = 'index.html', spa = false, ...fileOptions } = options;
 
     return async (req, res, next) => {
-        if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+        if (req.isWebSocket || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
 
         const segments = splitPath(req.pathname).slice(req.mountDepth || 0);
         // A segment that contains a separator after decoding is not a file name.

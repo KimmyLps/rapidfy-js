@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RapidfyJS chat</title>
+  <link rel="stylesheet" href="chat.css">
+</head>
+<body>
+  <main>
+    <header><h1>Chat</h1><p id="status" role="status"></p></header>
+    <form id="join">
+      <label>Name <input name="name" maxlength="30" required autofocus></label>
+      <label>Room <input name="room" maxlength="50" value="lobby" required></label>
+      <button>Join</button>
+    </form>
+    <ol id="messages" aria-live="polite" hidden></ol>
+    <form id="send" hidden>
+      <label>Message <input name="text" maxlength="1000" autocomplete="off" required></label>
+      <button>Send</button>
+    </form>
+  </main>
+  <script src="chat.js"></script>
+</body>
+</html>

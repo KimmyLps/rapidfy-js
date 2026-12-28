@@ -30,6 +30,8 @@ A request with a missing name gets a 400 answer that says so, and `/docs` shows 
 * [Validation](#validation)
 * [Login and roles](#login-and-roles)
 * [API documentation](#api-documentation)
+* [WebSocket](#websocket)
+* [Plugins](#plugins)
 * [Requests and responses](#requests-and-responses)
 * [File uploads](#file-uploads)
 * [Errors](#errors)
@@ -234,6 +236,83 @@ app.delete('/orders/:id', {
 ```
 
 `security` describes a route; it does not protect it. Add middleware for that, like `auth.requireLogin` above. Set `hidden: true` to leave a route out. If you prefer Swagger UI, pass `ui: 'swagger'`.
+
+## WebSocket
+
+`app.ws()` opens connections that stay open, for chats, games and live pages. Try `node examples/chat`.
+
+```javascript
+app.ws('/chat/:room', auth.requireLogin, (socket, req) => {
+  const { room } = req.params;
+  socket.join(room);
+  socket.onMessage((text) => socket.broadcast(room, { from: req.user.sub, text })); // Everyone else in the room
+  socket.onClose(() => app.sockets.broadcast(room, { left: req.user.sub }));
+});
+
+app.post('/news', auth.requireRole('admin'), (req, res) => {
+  res.json({ receivers: app.sockets.broadcast('news', req.body) }); // From anywhere in the application
+});
+```
+
+In the browser: `new WebSocket('wss://example.com/chat/1')`. Middleware runs before the connection opens, also that of the application and the router, and can refuse it with a normal answer such as 401.
+
+| Socket | |
+| --- | --- |
+| `socket.send(data)` | Text and buffers are sent as they are, everything else as JSON |
+| `socket.onMessage((data, { isBinary }) => ...)` | Text arrives as a string, bytes as a buffer |
+| `socket.onClose((code, reason) => ...)`, `socket.close(code, reason)` | Use codes from 4000 to 4999 for your own reasons |
+| `socket.join(room)`, `socket.leave(room)`, `socket.broadcast(room, data)` | Rooms; a closed connection leaves them by itself |
+| `app.sockets.broadcast(room, data)`, `app.sockets.in(room)`, `app.sockets.size` | All open connections |
+
+| Option, as in `app.ws(path, { json: true }, handler)` | |
+| --- | --- |
+| `json` | Parse every text message, and close the connection when it is not JSON |
+| `schema` | Rules for `params` and `query`. Check messages yourself |
+| `origin` | Other websites that may connect, like in `cors()`. By default only pages of the same host can |
+| `maxPayload`, `maxBuffer` | Largest message from a client (`'1mb'`); data that may wait for a slow client before it is cut off (`'16mb'`) |
+| `heartbeat` | Milliseconds between checks that the client is still there (`30000`) |
+| `protocols` | Subprotocols, best first |
+
+Browsers cannot send an `Authorization` header with a WebSocket. Put the token in a cookie and read it with `getToken: (req) => req.bearerToken() || req.cookies.token`. Login is only checked when the connection opens, so close it yourself when the token ends or the user loses access:
+
+```javascript
+const timer = setTimeout(() => socket.close(4001, 'Token expired'), req.user.exp * 1000 - Date.now());
+socket.onClose(() => clearTimeout(timer));
+```
+
+An error in a callback closes that connection only. Rooms live in the memory of one process, so a broadcast does not reach clients of another one. For a server of your own, such as HTTPS, add `server.on('upgrade', app.handleUpgrade)`.
+
+## Plugins
+
+A plugin is a function that receives the application, so it can add anything you can: routes, middleware, WebSockets, or methods of its own.
+
+```javascript
+// rapidfy-plugin-mailer
+module.exports = {
+  name: 'mailer',
+  requires: [],                       // Names of plugins that must be registered before
+  register(app, options) {
+    const mailer = createMailer(options);
+    app.onStart(() => mailer.connect());  // listen() waits for this
+    app.onClose(() => mailer.disconnect());
+    app.extend({
+      app: { mailer },
+      request: { get language() { return this.get('accept-language') || 'en'; } },
+      response: { ok(data) { return this.json({ status: 'success', data }); } },
+    });
+    app.get('/mail/status', (req, res) => res.ok({ connected: mailer.connected }));
+  },
+};
+```
+
+```javascript
+app.register(require('rapidfy-plugin-mailer'), { from: 'shop@example.com' });
+```
+
+* `register` must not be `async`, so that middleware always runs in the order it was added. Slow work goes in `app.onStart()`. If that fails, the server reports an `error` and does not start.
+* `extend()` refuses names that already exist, so two plugins cannot overwrite each other without notice. Check for an optional plugin with `app.hasPlugin('mailer')`.
+* A plugin can also be just a function: `app.register((app, options) => { ... })`.
+* To publish one on npm, call it `rapidfy-plugin-<name>` and list `rapidfy-js` in its `peerDependencies`.
 
 ## Requests and responses
 
