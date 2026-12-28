@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en" data-spec="{{spec}}" data-base="{{base}}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{title}}</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml">
+    <link rel="preload" href="overpass.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+</head>
+<body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="bar">
+        <button class="menu" type="button" aria-expanded="false" aria-controls="map">Endpoints</button>
+        <a class="title" href="#/">{{title}}</a>
+        <button class="theme" type="button">Dark</button>
+    </header>
+    <nav id="map" class="map" aria-label="Endpoints">
+        <label class="search">
+            <span>Find an endpoint</span>
+            <input type="search" placeholder="Press / to search" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="lines"></div>
+    </nav>
+    <main id="main" class="main" tabindex="-1">
+        <p class="status">Loading the API description…</p>
+    </main>
+    <noscript>Turn on JavaScript to read this documentation, or open the <a href="{{spec}}">OpenAPI document</a>.</noscript>
+</body>
+</html>

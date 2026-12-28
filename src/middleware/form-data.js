@@ -1,98 +1,147 @@
-// src/middleware/form-data.js
+'use strict';
 
 const Busboy = require('busboy');
+const crypto = require('crypto');
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const fs = require('fs');
+const { pipeline } = require('stream/promises');
+const HttpError = require('../core/HttpError');
+const parseBytes = require('../utils/bytes');
 
-/** Parse multipart/form-data body (file uploads) */
+/** A name nobody else uses, so that two uploads called "photo.jpg" never overwrite each other. */
+function uniqueName(info) {
+    const extension = path.extname(info.filename || '').toLowerCase();
+    return crypto.randomUUID() + (/^\.[a-z0-9]{1,10}$/.test(extension) ? extension : '');
+}
+
+function append(target, name, value) {
+    const key = name.endsWith('[]') && name.length > 2 ? name.slice(0, -2) : name;
+    if (key === '__proto__') return;
+    const exists = Object.prototype.hasOwnProperty.call(target, key);
+    if (!exists) target[key] = key === name ? value : [value];
+    else if (Array.isArray(target[key])) target[key].push(value);
+    else target[key] = [target[key], value];
+}
+
+async function readStream(stream) {
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    return Buffer.concat(chunks);
+}
+
+/**
+ * Parse multipart/form-data body (file uploads). Text fields go to req.body and files to req.files.
+ * @param {object} [options]
+ * @param {string} [options.uploadDir] - Defaults to the system's temporary folder.
+ * @param {'disk'|'memory'} [options.storage='disk'] - 'memory' puts the content in file.buffer.
+ * @param {number|string} [options.maxFileSize='5mb']
+ * @param {number} [options.maxFiles=1]
+ * @param {string[]} [options.allowedTypes] - e.g. ['image/png', 'image/*']. The browser reports the type, so
+ *   check the content as well when it matters.
+ * @param {(info: object) => string} [options.filename] - Chooses the stored name; default is a random one.
+ * @param {boolean} [options.autoCleanup=false] - Delete the files when the response is done.
+ */
 function formData(options = {}) {
-    const defaults = {
-        uploadDir: os.tmpdir(),
-        maxFileSize: 5 * 1024 * 1024,
-        maxFiles: 1,
-        highWaterMark: 64 * 1024,
-        fileHwm: 16 * 1024,
+    const config = { uploadDir: os.tmpdir(), storage: 'disk', maxFiles: 1, filename: uniqueName, ...options };
+    const limits = {
+        fieldNameSize: config.fieldNameSize || 100,
+        fieldSize: parseBytes(config.fieldSize || '1mb'),
+        fileSize: parseBytes(config.maxFileSize || '5mb'),
+        files: config.maxFiles,
+        fields: config.fields || 1000,
+        parts: config.parts || 2000,
     };
-    const config = { ...defaults, ...options };
+    const isAllowed = (type) => !config.allowedTypes || config.allowedTypes.some((allowed) => (
+        allowed.endsWith('/*') ? type.startsWith(allowed.slice(0, -1)) : allowed === type));
 
-    const busboyOptions = {
-        limits: {
-            fieldNameSize: config.fieldNameSize || 100,
-            fieldSize: config.fieldSize || 1024 * 1024,
-            fields: config.fields,
-            fileSize: config.maxFileSize,
-            files: config.maxFiles,
-            parts: config.parts,
-        },
-        highWaterMark: config.highWaterMark,
-        fileHwm: config.fileHwm,
-        preservePath: config.preservePath || false,
-    };
+    return async (req, res, next) => {
+        const contentType = req.headers['content-type'] || '';
+        if (req.method === 'GET' || req.method === 'HEAD' || !/^multipart\/form-data/i.test(contentType)) return next();
 
-    return (req, res, next) => {
-        const contentType = req.headers['content-type'];
-
-        if (req.method === 'GET' || req.method === 'HEAD' || !contentType ||
-            !contentType.includes('multipart/form-data')
-        ) {
-            return next();
-        }
-
-        const busboy = Busboy({ headers: req.headers, ...busboyOptions });
-        req.body = {};
-        req.files = {};
-        const tempDir = config.uploadDir;
-
-        if (!fs.existsSync(tempDir)) {
-            try {
-                fs.mkdirSync(tempDir, { recursive: true });
-                console.log(`[RapidfyJS Success] Created upload directory: ${tempDir}`);
-            } catch (error) {
-                console.error(`[RapidfyJS Error] Failed to create directory ${tempDir}:`, error);
-                return next(new Error('Failed to create upload directory.'));
-            }
-        }
-
-        const filePromises = [];
-
-        busboy.on('field', (name, val, info) => {
-            req.body[name] = val;
-        });
-
-        busboy.on('file', (name, file, info) => {
-            const filePromise = new Promise((resolve, reject) => {
-                const filename = info.filename || Date.now().toString();
-                const saveTo = path.join(tempDir, filename);
-                const writeStream = fs.createWriteStream(saveTo);
-
-                req.files[name] = {
-                    fieldName: name, filename: info.filename, mimetype: info.mimeType,
-                    tempFilePath: saveTo, size: 0
-                };
-
-                file.on('data', (data) => { req.files[name].size += data.length; });
-
-                writeStream.on('finish', resolve);
-                writeStream.on('error', (err) => { console.error(`[RapidfyJS Error] WriteStream failed for ${saveTo}:`, err); reject(err); });
-                file.on('error', (err) => { console.error(`[RapidfyJS Error] InputStream failed for ${info.filename}:`, err); writeStream.end(); reject(err); });
-
-                file.pipe(writeStream);
-
-                writeStream.on('close', () => { console.log(`[RapidfyJS Success] File saved to: ${saveTo}`); });
+        let busboy;
+        try {
+            busboy = Busboy({
+                headers: req.headers,
+                limits,
+                defParamCharset: 'utf8', // File names in Thai and other scripts arrive as UTF-8.
+                highWaterMark: config.highWaterMark,
+                fileHwm: config.fileHwm,
+                preservePath: config.preservePath || false,
             });
-            filePromises.push(filePromise);
-        });
+        } catch (err) {
+            throw new HttpError(400, 'Invalid multipart body', { cause: err });
+        }
+        if (config.storage === 'disk') await fs.promises.mkdir(config.uploadDir, { recursive: true });
 
-        busboy.on('finish', () => {
-            Promise.all(filePromises)
-                .then(() => next())
-                .catch((err) => { err.status = 500; next(err); });
-        });
-        
-        busboy.on('error', (err) => { err.status = 400; next(err); });
-        
-        req.pipe(busboy);
+        const body = {};
+        const files = {};
+        const saved = [];
+        const writes = [];
+        const removeFiles = () => Promise.all(saved.map((file) => fs.promises.rm(file, { force: true })));
+
+        async function store(name, stream, info) {
+            const file = { fieldName: name, filename: info.filename, mimetype: info.mimeType, size: 0 };
+            stream.on('data', (chunk) => { file.size += chunk.length; });
+            stream.pause();
+            if (config.storage === 'memory') {
+                file.buffer = await readStream(stream);
+            } else {
+                file.tempFilePath = path.join(config.uploadDir, path.basename(config.filename(info)));
+                saved.push(file.tempFilePath);
+                await pipeline(stream, fs.createWriteStream(file.tempFilePath));
+            }
+            if (stream.truncated) throw new HttpError(413, `File '${info.filename}' is larger than ${limits.fileSize} bytes`);
+            return file;
+        }
+
+        try {
+            await new Promise((resolve, reject) => {
+                const limitReached = (what) => () => reject(new HttpError(413, `Too many ${what} in the form`));
+                busboy.on('field', (name, value, info) => {
+                    if (info.valueTruncated) reject(new HttpError(413, `Field '${name}' is too large`));
+                    else append(body, name, value);
+                });
+                busboy.on('file', (name, stream, info) => {
+                    if (!name || (!info.filename && info.mimeType === 'application/octet-stream')) {
+                        stream.resume(); // A file input that was left empty.
+                        return;
+                    }
+                    if (!isAllowed(info.mimeType)) {
+                        stream.resume();
+                        reject(new HttpError(415, `File type ${info.mimeType} is not allowed`));
+                        return;
+                    }
+                    const position = {};
+                    append(files, name, position); // Keeps the order of the form.
+                    const write = store(name, stream, info).then((file) => Object.assign(position, file));
+                    write.catch(reject);
+                    writes.push(write);
+                });
+                busboy.on('filesLimit', limitReached('files'));
+                busboy.on('fieldsLimit', limitReached('fields'));
+                busboy.on('partsLimit', limitReached('parts'));
+                busboy.on('error', (err) => reject(new HttpError(400, 'Invalid multipart body', { cause: err })));
+                busboy.on('close', () => Promise.all(writes).then(resolve, reject));
+                const aborted = () => { if (!req.complete) reject(new HttpError(400, 'Upload was aborted')); };
+                req.on('error', aborted);
+                req.on('close', aborted);
+                req.pipe(busboy);
+            });
+        } catch (err) {
+            req.unpipe(busboy);
+            busboy.destroy();
+            await Promise.allSettled(writes);
+            await removeFiles();
+            throw err;
+        }
+
+        if (config.autoCleanup) {
+            res.on('close', () => removeFiles().catch((err) => console.error('[RapidfyJS] Could not delete uploads:', err)));
+        }
+        req.body = body;
+        req.files = files;
+        return next();
     };
 }
 

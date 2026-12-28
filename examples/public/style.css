@@ -1,0 +1,35 @@
+:root {
+    color-scheme: light dark;
+    --ground: #ffffff;
+    --ink: #14213d;
+    --soft: #56617a;
+    --line: #0b4fd6;
+    --sign: #0b4fd6;
+}
+@media (prefers-color-scheme: dark) {
+    :root { --ground: #101a30; --ink: #e9eefb; --soft: #a3afc9; --line: #6c9dff; --sign: #1d3f8f; }
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font: 1.125rem/1.55 Overpass, "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
+}
+header { padding: clamp(3rem, 12vh, 7rem) clamp(1.25rem, 8vw, 7rem) 2.5rem; background: var(--sign); color: #ffffff; }
+h1 { margin: 0 0 .75rem; font-size: clamp(2.25rem, 7vw, 4.5rem); font-weight: 750; line-height: 1.05; letter-spacing: -.02em; overflow-wrap: anywhere; }
+p { max-width: 38rem; margin: 0; }
+code { font-size: .9em; overflow-wrap: anywhere; }
+main { padding: 3rem clamp(1.25rem, 8vw, 7rem) 5rem; }
+
+/* The steps are stops on one line. */
+ol { margin: 0; padding: 0; list-style: none; }
+li { position: relative; padding: 0 0 2.25rem 2.75rem; }
+li::before { content: ""; position: absolute; left: 12px; top: .75rem; bottom: -.75rem; width: 6px; background: var(--line); }
+li:last-child::before { display: none; }
+li::after { content: ""; position: absolute; left: 0; top: .15rem; width: 30px; height: 30px; background: var(--ground); border: 5px solid var(--line); border-radius: 50%; }
+h2 { margin: 0 0 .25rem; font-size: 1.375rem; line-height: 1.4; }
+li p { color: var(--soft); }
+a { color: var(--line); }
+a:focus-visible { outline: 3px solid var(--line); outline-offset: 3px; }

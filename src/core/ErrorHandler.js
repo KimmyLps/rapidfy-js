@@ -1,19 +1,70 @@
-// src/core/ErrorHandler.js
+'use strict';
 
-function handleError(req, res, err) {
-    if (res.headersSent || res.finished) {
+const { STATUS_CODES } = require('http');
+const renderErrorPage = require('./error-page');
+
+function resolveStatus(err) {
+    const status = Number(err && (err.status || err.statusCode));
+    return Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500;
+}
+
+/**
+ * Last stop for every error: turns it into the framework's standard JSON envelope.
+ *
+ * @param {import('http').IncomingMessage} req
+ * @param {import('http').ServerResponse} res
+ * @param {*} thrown - Anything that was thrown or passed to next().
+ * @param {object} [settings] - Application settings.
+ */
+function handleError(req, res, thrown, settings = {}) {
+    const err = thrown !== null && typeof thrown === 'object' ? thrown : new Error(String(thrown));
+    const status = resolveStatus(err);
+
+    if (status >= 500 && settings.logErrors !== false) {
+        console.error(`[RapidfyJS] ${req.method} ${req.url} failed:`, thrown);
+    }
+
+    if (res.writableEnded) return;
+    if (res.headersSent) {
+        // The response is half-written, so an error body is impossible. Cut the connection
+        // instead of leaving the client waiting for the rest.
+        res.destroy();
         return;
     }
-    
-    res.statusCode = err.status || err.statusCode || 500;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({
-        status: 'error',
-        code: res.statusCode,
-        message: err.message || 'Internal Server Error',
-        data: null,
-        metadata: null
-    }));
+
+    const production = process.env.NODE_ENV === 'production';
+    const expose = err.expose !== undefined ? err.expose : status < 500 || !production;
+    const message = (expose && err.message) || STATUS_CODES[status] || 'Error';
+
+    // Headers that described the abandoned body must not describe the error.
+    for (const name of ['Content-Length', 'Content-Encoding', 'Content-Range', 'Content-Disposition', 'ETag', 'Last-Modified', 'Cache-Control']) {
+        res.removeHeader(name);
+    }
+    if (err.headers) {
+        for (const [name, value] of Object.entries(err.headers)) res.setHeader(name, value);
+    }
+    if (!req.complete) {
+        // The request body was not read to the end, so the connection cannot be reused.
+        res.setHeader('Connection', 'close');
+        req.resume();
+    }
+
+    res.statusCode = status;
+
+    if (settings.devErrors && /\btext\/html\b/.test(req.headers.accept || '')) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+        res.end(renderErrorPage(req, err, status));
+        return;
+    }
+
+    const payload = { status: 'error', code: status, message, data: null, metadata: null };
+    if (expose && err.details !== undefined) payload.errors = err.details;
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    const body = JSON.stringify(payload);
+    res.setHeader('Content-Length', Buffer.byteLength(body));
+    res.end(body);
 }
 
 module.exports = handleError;

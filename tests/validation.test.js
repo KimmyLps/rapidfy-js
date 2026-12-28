@@ -1,0 +1,86 @@
+'use strict';
+
+const rapidfyJs = require('..');
+const validate = require('../src/core/Validator');
+const { start, stopAll } = require('./helpers');
+
+afterEach(async () => {
+    rapidfyJs.setLocale('en');
+    await stopAll();
+});
+
+const check = (value, rule, options) => validate({ body: { x: value } }, ['body'], { x: rule }, options);
+const passes = (value, rule) => !check(value, rule).error;
+
+test.each([
+    ['required', [1, 0, false, 'a', ['a']], ['', '  ', null, undefined, [], {}]],
+    ['string', ['a'], [1, ['a'], [], {}]],
+    ['numeric', [1, 1.5], ['1', true]],
+    ['integer', [1], [1.5, '1']],
+    ['boolean', [false], ['false', 0]],
+    ['array|min:1|max:2', [[1]], ['a', [], [1, 2, 3]]],
+    ['min:2|max:3', ['ab', 3, [1, 2]], ['a', 1, 4, 'abcd', [1]]],
+    ['between:1,3', [2, 'ab'], [4, 'abcd']],
+    ['email', ['a@b.co'], ['a@b', 'a b@c.co', 'a@b..co', 5]],
+    ['url', ['https://a.b/c'], ['javascript:alert(1)', 'nope']],
+    ['uuid', ['3f2b8c1e-5d4a-4c7b-9a1f-2e6d8b0c4f17'], ['3f2b']],
+    ['ip', ['::1', '1.2.3.4'], ['1.2.3']],
+    ['alpha', ['กำ', 'abc'], ['a1']],
+    ['in:a,b', ['a', ['a', 'b']], ['c', ['a', 'c']]],
+    ['not_in:a,b', ['c'], ['a']],
+    ['date', ['2024-02-29', '2024-01-01T10:00:00Z'], ['2023-02-29', '01/01/2024']],
+    ['date_format:YYYY-MM-DD', ['2024-02-29'], ['2023-02-30', '2023-13-01', '2023-1-1']],
+    ['date_format:DD/MM/YYYY', ['31/12/2024'], ['31/11/2024']],
+    ['date_format:YYYY-MM-DD HH:mm', ['2024-01-01 23:59'], ['2024-01-01 24:00']],
+])('%s', (rule, good, bad) => {
+    for (const value of good) expect([value, passes(value, rule)]).toEqual([value, true]);
+    for (const value of bad) expect([value, passes(value, `required|${rule}`)]).toEqual([value, false]);
+});
+
+test('arrays of rules, regular expressions, functions and nullable', () => {
+    expect(passes('a|b', ['required', /^a\|b$/g])).toBe(true);
+    expect(passes('a|c', ['regex:/^a\\|b$/'])).toBe(false);
+    expect(check('x', [(value) => value === 'y' || 'Say y']).errors.x).toEqual(['Say y']);
+    expect(check(null, 'nullable|string').validated).toEqual({ x: null });
+    expect(check('', 'email').error).toBe(false);
+});
+
+test('nested fields return only what has a rule', () => {
+    const result = validate({
+        body: { name: 'a', admin: true, address: { city: 'BKK', hidden: 1 }, items: [{ qty: 1, price: 0 }, { qty: 2 }] },
+    }, 'body', { name: 'required', address: 'required|object', 'address.city': 'string', items: 'required|array', 'items.*.qty': 'required|integer' });
+    expect(result.validated).toEqual({ name: 'a', address: { city: 'BKK' }, items: [{ qty: 1 }, { qty: 2 }] });
+    const failed = validate({ body: { items: [{ qty: 1 }, {}] } }, 'body', { 'items.*.qty': 'required' });
+    expect(failed.errors).toEqual({ 'items.1.qty': ['Items 1 qty is required.'] });
+});
+
+test('messages: defaults, custom text, labels and Thai', () => {
+    expect(check('a', 'min:3').errors.x).toEqual(['X must be at least 3 characters.']);
+    expect(check('a', 'min:3', { messages: { 'x.min': 'Too short: {param}' } }).errors.x).toEqual(['Too short: 3']);
+    expect(check('', 'required', { locale: 'th', labels: { x: 'ชื่อ' } }).errors.x).toEqual(['กรุณาระบุ ชื่อ']);
+    rapidfyJs.setLocale('th');
+    expect(check(5, 'min:9').errors.x).toEqual(['X ต้องไม่น้อยกว่า 9']);
+});
+
+test('custom rules, and mistakes in rules fail loudly', () => {
+    rapidfyJs.addRule('even', (value) => value % 2 === 0, '{field} must be even.');
+    expect(check(3, 'even').errors.x).toEqual(['X must be even.']);
+    expect(() => check(1, 'evn')).toThrow("Unknown validation rule 'evn'");
+    expect(() => check(1, 'constructor')).toThrow('Unknown validation rule');
+    expect(() => check(1, 'min')).toThrow('needs a value');
+    expect(() => rapidfyJs.addRule('email', () => true)).toThrow('built in');
+});
+
+test('route schemas validate, convert text and reject with 400', async () => {
+    const app = rapidfyJs();
+    app.use(rapidfyJs.json());
+    app.use(rapidfyJs.urlencoded());
+    const schema = { params: { id: 'integer' }, query: { page: 'integer|min:1', draft: 'boolean', tags: 'array' }, body: { qty: 'required|integer' } };
+    app.post('/x/:id', { schema }, (req, res) => res.json(req.valid));
+    const { post } = await start(app);
+    const ok = await post('/x/5?page=2&draft=false&tags=a', { qty: 3, role: 'admin' });
+    expect(await ok.json()).toEqual({ params: { id: 5 }, query: { page: 2, draft: false, tags: ['a'] }, body: { qty: 3 } });
+    expect((await post('/x/5', 'qty=3', { 'content-type': 'application/x-www-form-urlencoded' })).status).toBe(200);
+    const bad = await post('/x/a?page=0', { qty: '3' });
+    expect([bad.status, Object.keys((await bad.json()).errors)]).toEqual([400, ['id', 'page', 'qty']]);
+});

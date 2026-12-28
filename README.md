@@ -1,323 +1,309 @@
-# 🚀 RapidfyJS — Lightweight Node.js Web Framework
+# RapidfyJS
 
 [![npm version](https://badge.fury.io/js/rapidfy-js.svg)](https://badge.fury.io/js/rapidfy-js)
 [![CI Node.js Package](https://github.com/KimmyLps/rapidfy-js/actions/workflows/ci-package.yml/badge.svg?branch=main&event=push)](https://github.com/KimmyLps/rapidfy-js/actions/workflows/ci-package.yml)
 
-**Fast, unopinionated, minimalist web framework for [Node.js](http://nodejs.org).**
+A fast web framework for [Node.js](https://nodejs.org). Describe a route once, and RapidfyJS validates its requests and documents it.
 
-## Table of contents
+```javascript
+const rapidfyJs = require('rapidfy-js');
 
-* [Introduction](#introduction)
-* [Getting Started](#getting-started)
-* [Features](#features)
-* [Documentation](#documentation)
-* [Contributing](#contributing)
-* [License](#license)
+const app = rapidfyJs();
+app.use(rapidfyJs.json());
 
-## Introduction
-RapidfyJS is a lightweight web framework built on the Node.js http core module.
-It supports middleware, routing, validation, file uploads, XML/JSON parsing, and multiple database integrations (MongoDB, MySQL, PostgreSQL).
+app.post('/users', {
+  summary: 'Create a user',
+  schema: { body: { name: 'required|string|max:255', email: 'required|email' } },
+}, (req, res) => {
+  res.status(201).json({ data: req.valid.body });
+});
 
-## Getting Started
-To start using RapidfyJS, follow these steps:
+app.docs({ info: { title: 'My API', version: '1.0.0' } });
+app.listen(3000, () => console.log('Open http://localhost:3000/docs'));
+```
 
-### 📦 Installation
+A request with a missing name gets a 400 answer that says so, and `/docs` shows a page where you can try the route.
+
+* [Install](#install)
+* [Routing](#routing)
+* [Middleware](#middleware)
+* [Validation](#validation)
+* [API documentation](#api-documentation)
+* [Requests and responses](#requests-and-responses)
+* [File uploads](#file-uploads)
+* [Errors](#errors)
+* [Databases](#databases)
+* [Going to production](#going-to-production)
+
+Upgrading from 1.x? Read the [changelog](CHANGELOG.md) first.
+
+## Install
+
+RapidfyJS needs Node.js 20 or newer. Start a new project:
+
+```bash
+npx rapidfy-js new my-app
+```
+
+Or add it to an existing one:
+
 ```bash
 npm install rapidfy-js
 ```
-Create a new file, index.js, and copy the [following](#️-basic-usage) code:
 
-Or clone the example repository and run:
-```bash
-git clone https://github.com/KimmyLps/rapidfy-js-repo.git
-cd rapidfy-js-repo
-npm install
-```
+TypeScript types are included, and names in a path such as `/users/:id` are checked in `req.params`.
 
-### 🏗️ Basic Usage
+## Routing
+
 ```javascript
-const path = require('path');
-const rapidfyJs = require('./src/core/Application');
-
-// Create the app
-const app = rapidfyJs();
-const router = rapidfyJs.Router();
-
-// ✅ Middleware: parse JSON, URL-encoded, XML, CORS, FormData
-app.use(rapidfyJs.cors());
-app.use(rapidfyJs.json());
-app.use(rapidfyJs.urlencoded());
-app.use(rapidfyJs.xml());
-app.use(rapidfyJs.formData({
-  uploadDir: path.join(__dirname, 'uploads'),
-  maxFileSize: 10 * 1024 * 1024,
-  maxFiles: 5,
-}));
-
-// ✅ Basic route
-router.get('/', (req, res) => {
-  res.json({ message: 'Welcome to RapidfyJS!' });
-});
-
-// ✅ Route POST + validation
-router.post('/user', (req, res) => {
-  const result = req.validate(['body'], {
-    name: 'required|string',
-    email: 'required|email',
-  });
-
-  if (result.error) {
-    return res.status(400).json({
-      status: 'error',
-      message: 'Validation failed',
-      errors: result.errors,
-    });
-  }
-
-  res.json({
-    status: 'success',
-    data: result.validated,
-  });
-});
-
-// ✅ File upload route
-router.post('/upload', (req, res) => {
-  res.json({
-    status: 'success',
-    message: 'File uploaded successfully',
-    files: req.files,
-  });
-});
-
-// ✅ Route for XML body
-router.post('/xml', (req, res) => {
-  res.json({
-    message: 'Received XML data',
-    data: req.body,
-  });
-});
-
-// ✅ Mount router
-app.use('/api/v1', router);
-
-// ✅ Start server
-app.listen(4000, () => console.log('🚀 RapidfyJS running on port 4000'));
-
-```
-## Features
-
-### 🧱 Middleware Usage
-JSON Parser
-```javascript
-app.use(rapidfyJs.json());
+app.get('/users/:id', (req, res) => res.json({ id: req.params.id }));
+app.get('/orders/:id(\\d+)', handler);   // Digits only
+app.get('/posts/:page?', handler);       // Optional parameter
+app.get('/files/*', handler);            // The rest of the path is in req.params['*']
+app.route('/notes').get(list).post(create);
 ```
 
-URL-encoded Parser
-```javascript
-app.use(rapidfyJs.urlencoded());
-```
+If several routes match, the one registered first runs. It can call `next()` to continue with the following one.
 
-XML Parser
-```javascript
-app.use(rapidfyJs.xml());
-```
+Routers keep related routes together. Their middleware applies to all of their routes and to no others:
 
-CORS
-```javascript
-app.use(rapidfyJs.cors());
-```
-
-FormData / File Upload
-```javascript
-app.use(rapidfyJs.formData({
-  uploadDir: path.join(__dirname, 'uploads'),
-  maxFileSize: 10 * 1024 * 1024,
-  maxFiles: 5,
-  fieldSize: 10 * 1024,
-  fields: 20,
-}));
-```
-
-Prefix router
 ```javascript
 const router = rapidfyJs.Router({ prefix: '/api/v1' });
-router.get('/profile', (req, res) => {
-  res.status(200).json({ user: 'Kimmy', role: 'admin' });
-});
+router.use(requireLogin);
+router.get('/profile', (req, res) => res.json(req.user));
 app.use(router);
 
-// Ex. http://localhost:3000/api/v1/profile
-```
-
-### 💾 Database Integration
-RapidfyJS supports multiple databases via `dbManager`.
-
-#### MongoDB
-```javascript
-await rapidfyJs.connectDB('default', 'mongodb', {
-  uri: 'mongodb://localhost:27017/mydb',
-});
-const db = rapidfyJs.mongoDB('mydb', 'default');
-const users = await db.collection('users').find().toArray();
-
-```
-
-#### MySQL / MariaDB
-```javascript
-await rapidfyJs.connectDB('main', 'mysql', {
-  host: 'localhost',
-  user: 'root',
-  password: '',
-  database: 'testdb',
-});
-const results = await rapidfyJs.query('SELECT * FROM users WHERE id = ?', [1], 'main');
-
-```
-
-#### PostgreSQL
-```javascript
-await rapidfyJs.connectDB('pgdb', 'postgres', {
-  host: 'localhost',
-  user: 'postgres',
-  password: '',
-  database: 'testdb',
-});
-const results = await rapidfyJs.pgQuery('SELECT * FROM users', [], 'pgdb');
-```
-
-### 🧩 Request Helpers
-`req.query`
-
-Access query parameters:
-```javascript
-router.get('/search', (req, res) => {
-  res.json(req.query);
+app.group('/admin', requireAdmin, (admin) => {
+  admin.get('/stats', showStats);
 });
 ```
 
-`req.params`
+## Middleware
 
-Dynamic route parameters:
+Middleware runs before the routes, in the order you add it. Give it a path to limit it to that part of the site.
+
 ```javascript
-router.get('/users/:id', (req, res) => {
-  res.json({ userId: req.params.id });
+app.use(rapidfyJs.logger());
+app.use('/api', rapidfyJs.rateLimit({ max: 100, windowMs: 60_000 }));
+app.use((req, res, next) => { req.startedAt = Date.now(); next(); });
+```
+
+| Function | What it does | Main options |
+| --- | --- | --- |
+| `json()`, `urlencoded()`, `xml()`, `text()`, `raw()` | Read the body into `req.body` | `limit` (`'1mb'`), `rawBody` |
+| `formData()` | Reads forms with files | See [File uploads](#file-uploads) |
+| `static(folder)` | Serves files | `maxAge`, `index`, `spa` |
+| `cors()` | Allows requests from other websites | `origin`, `credentials`, `methods` |
+| `secureHeaders()` | Sets security headers such as a content security policy | Any header name, with a new value or `false` |
+| `rateLimit()` | Limits requests per client | `max`, `windowMs`, `key`, `store` |
+| `compress()` | Compresses responses with Brotli or gzip | `threshold` (`'1kb'`) |
+| `logger()` | Logs requests | `format` (`dev`, `short`, `tiny`, `combined`, `json`), `stream`, `skip` |
+| `requestId()` | Adds an id in `req.id` and `X-Request-Id` | `header`, `trustHeader` |
+
+`rateLimit()` counts in memory. If you run several processes, pass a `store` with an `increment(key, windowMs)` method that returns `{ count, resetAt }`.
+
+## Validation
+
+Put rules in a route's `schema`. The checked values are in `req.valid`, which holds only fields that have a rule. Text from the path, the query and forms is converted for `integer`, `numeric`, `boolean` and `array`.
+
+```javascript
+app.get('/orders', {
+  schema: { query: { page: 'integer|min:1', status: 'in:open,paid' } },
+}, (req, res) => res.json(req.valid.query));
+
+app.post('/orders', {
+  schema: {
+    body: {
+      'customer.email': 'required|email',
+      items: 'required|array|max:50',
+      'items.*.sku': 'required|string|size:8',
+      'items.*.quantity': 'required|integer|between:1,99',
+    },
+  },
+}, createOrder);
+```
+
+To handle the result yourself, call `req.validate()` in a handler:
+
+```javascript
+const result = req.validate('body', { name: 'required|string' }, {
+  messages: { 'name.required': 'Tell us your name.' },
+});
+if (result.error) return res.status(400).json({ errors: result.errors });
+```
+
+| Kind | Rules |
+| --- | --- |
+| Presence | `required`, `nullable` |
+| Type | `string`, `numeric`, `integer`, `boolean`, `array`, `object`, `file` |
+| Size | `min:n`, `max:n`, `size:n`, `between:a,b` (length of text and lists, value of numbers, `5mb` for files) |
+| Format | `email`, `url`, `uuid`, `ip`, `alpha`, `alpha_num`, `date`, `date_format:DD/MM/YYYY HH:mm`, `regex:/^a/i`, `mimes:image/png,image/*` |
+| Comparison | `in:a,b`, `not_in:a,b`, `same:other`, `confirmed` (needs a matching `<field>_confirmation`) |
+
+Write an array when a rule contains `|`. Arrays also take regular expressions and functions:
+
+```javascript
+{ code: ['required', /^(A|B)\d+$/, (value) => value !== 'A0' || 'This code is reserved.'] }
+```
+
+Add your own rules, or switch the messages to Thai:
+
+```javascript
+rapidfyJs.addRule('slug', (value) => /^[a-z0-9-]+$/.test(value), '{field} may only contain a-z, 0-9 and "-".');
+const app = rapidfyJs({ locale: 'th' }); // กรุณาระบุ Name
+```
+
+## API documentation
+
+`app.docs()` serves an interactive page at `/docs` and the OpenAPI 3.1 document at `/openapi.json`. Both are created from your routes and their schemas.
+
+```javascript
+app.docs({
+  path: '/docs',
+  info: { title: 'Shop API', version: '1.2.0', description: 'Orders and products.' },
+  securitySchemes: { token: { type: 'http', scheme: 'bearer' } },
+  apis: ['./routes/**/*.js'],          // Also read @openapi comments and YAML files
+  guard: requireAdmin,                 // Middleware that protects the documentation
+});
+
+app.delete('/orders/:id', {
+  summary: 'Cancel an order',
+  description: 'Paid orders are refunded.',
+  tags: ['Orders'],
+  security: [{ token: [] }],
+  responses: { 204: 'Cancelled', 404: 'No order has this id' },
+}, requireLogin, cancelOrder);
+```
+
+`security` describes a route; it does not protect it. Add middleware for that, like `requireLogin` above. Set `hidden: true` to leave a route out. If you prefer Swagger UI, pass `ui: 'swagger'`.
+
+## Requests and responses
+
+| Request | |
+| --- | --- |
+| `req.params`, `req.query`, `req.body`, `req.valid` | Data of the request |
+| `req.cookies`, `req.signedCookies` | Cookies |
+| `req.bearerToken()`, `req.basicAuth()` | Credentials from the `Authorization` header, or `null` |
+| `req.ip`, `req.protocol`, `req.secure` | Connection; set `trustProxy` behind a proxy |
+| `req.get(name)`, `req.accepts('text/html')` | Headers |
+
+| Response | |
+| --- | --- |
+| `res.status(201).json(data)`, `res.send(data)`, `res.sendStatus(204)` | Send data; `send` takes text, buffers, streams and objects |
+| `res.redirect(url, status)` | Redirect, 302 by default |
+| `res.sendFile(name, { root, maxAge })`, `res.download(path, name)` | Send a file |
+| `res.cookie(name, value, { maxAge, signed })`, `res.clearCookie(name)` | Cookies are `HttpOnly` and `SameSite=Lax` unless you change it |
+| `res.set(name, value)`, `res.type('json')`, `res.vary(name)` | Headers |
+
+Always pass `root` to `sendFile()` when the name comes from a client. It refuses paths outside that folder.
+
+Send live updates to a browser's `EventSource`:
+
+```javascript
+app.get('/progress', (req, res) => {
+  const stream = res.sse();
+  const timer = setInterval(() => stream.send({ percent: getPercent() }, { event: 'progress' }), 1000);
+  stream.onClose(() => clearInterval(timer));
 });
 ```
 
-`req.bearerToken()`
+XML bodies become objects, and numbers in them become numbers: `<order><id>7</id></order>` gives `{ order: { id: 7 } }`.
 
-Extract Bearer token from Authorization header:
+## File uploads
+
 ```javascript
-router.get('/auth', (req, res) => {
-  res.json({ token: req.bearerToken() });
+app.use('/photos', rapidfyJs.formData({
+  uploadDir: path.join(__dirname, 'uploads'),
+  maxFileSize: '10mb',
+  maxFiles: 5,
+  allowedTypes: ['image/*'],
+}));
+
+app.post('/photos', {
+  schema: { body: { title: 'string', photo: 'required|file|mimes:image/png,image/jpeg' } },
+}, (req, res) => {
+  const { photo } = req.valid.body; // { filename, mimetype, size, tempFilePath }
+  res.status(201).json({ name: photo.filename, size: photo.size });
 });
 ```
 
-`req.basicAuth()`
+Several files in one field arrive as an array. Use `storage: 'memory'` to get `file.buffer` instead of a file on disk, and `autoCleanup: true` to delete the files after the response. The sender decides what `mimetype` says, so check the content too if it matters.
 
-Extract Basic Auth credentials:
+## Errors
+
+Throw an error anywhere, also in async handlers:
+
 ```javascript
-router.get('/basic', (req, res) => {
-  res.json(req.basicAuth());
-});
+throw new rapidfyJs.HttpError(404, 'Order not found');
 ```
 
-
-`req.validate(sources, rules)`
-
-Validate request data:
-```javascript
-const result = req.validate(['body'], {
-  name: 'required|string',
-  email: 'required|email',
-});
-```
-
-### 📤 Response Helpers
-```javascript
-res.status(201).json({ message: 'Created' });
-
-res.send('<h1>Hello</h1>');
-
-res.json({ message: 'Hello' });
-
-res.redirect('/login');
-
-res.sendFile(path.join(__dirname, 'index.html'));
-```
-
-### 🧠 Error Handling
-
-The framework includes a global error handler by default.
-If a handler throws an error, it will be caught and returned in the standard JSON format.
-
-Example response:
-```javascript
-{
-  "status": "error",
-  "code": 500,
-  "message": "Something went wrong",
-  "data": null,
-  "metadata": null
-}
-```
-
-### 🧺 Example XML Body
-
-Request:
-```xml
-<order>
-  <orderNumber>ORD-20251027001</orderNumber>
-  <customer>
-    <id>1001</id>
-    <name>Rabi’ah Nawakaning</name>
-  </customer>
-  <items>
-    <item>
-      <productId>501</productId>
-      <name>Notebook MSI Modern 15</name>
-      <quantity>1</quantity>
-      <price>25000</price>
-    </item>
-    <item>
-      <productId>502</productId>
-      <name>Wireless Mouse</name>
-      <quantity>1</quantity>
-      <price>600</price>
-    </item>
-  </items>
-</order>
-```
-Response:
 ```json
-{
-  "message": "Received XML data",
-  "data": {
-    "order": {
-      "orderNumber": "ORD-20251027001",
-      "customer": { "id": "1001", "name": "Rabi’ah Nawakaning" },
-      "items": {
-        "item": [
-          { "productId": "501", "name": "Notebook MSI Modern 15", "quantity": "1", "price": "25000" },
-          { "productId": "502", "name": "Wireless Mouse", "quantity": "1", "price": "600" }
-        ]
-      }
-    }
-  }
-}
+{ "status": "error", "code": 404, "message": "Order not found", "data": null, "metadata": null }
 ```
 
-### 🏁 Run the Server
+Other errors become status 500 and are logged. Their message is hidden when `NODE_ENV=production`. With `NODE_ENV=development`, browsers get a page that shows the failing line.
 
-```bash
-node app.js
+```javascript
+app.onNotFound((req, res) => res.status(404).json({ message: 'Nothing here' }));
+app.onError((err, req, res) => res.status(err.status || 500).json({ message: 'Something went wrong' }));
+router.use((err, req, res, next) => next(err)); // Four parameters: handles errors of this router
 ```
 
-## Documentation
-For detailed documentation and examples, please refer to the [RapidfyJS Documentation](https://rapidfy-js-docs.com).
+## Databases
+
+Install the driver for your database: `npm install pg`, `mysql2` or `mongodb`.
+
+```javascript
+await rapidfyJs.connectDB('default', 'postgres', { host: 'localhost', user: 'app', password: '...', database: 'shop' });
+const users = await rapidfyJs.pgQuery('SELECT * FROM users WHERE id = $1', [1]);
+
+await rapidfyJs.connectDB('main', 'mysql', { host: 'localhost', user: 'app', database: 'shop' });
+const orders = await rapidfyJs.query('SELECT * FROM orders WHERE id = ?', [1], 'main');
+
+await rapidfyJs.connectDB('logs', 'mongodb', { uri: 'mongodb://localhost:27017/logs' });
+const events = await rapidfyJs.mongoDB('logs', 'logs').collection('events').find().toArray();
+```
+
+`transaction()` commits when the function finishes and rolls back when it throws (PostgreSQL, MySQL and MariaDB):
+
+```javascript
+await rapidfyJs.transaction(async (client) => {
+  await client.query('UPDATE accounts SET balance = balance - 10 WHERE id = 1');
+  await client.query('UPDATE accounts SET balance = balance + 10 WHERE id = 2');
+});
+```
+
+`rapidfyJs.db.health()` tells you which connections answer.
+
+## Going to production
+
+```javascript
+const app = rapidfyJs({
+  trustProxy: 1,                              // One proxy, such as nginx, in front of the app
+  cookieSecret: process.env.COOKIE_SECRET,    // For signed cookies
+  etag: true,                                 // Answer 304 when a response has not changed
+});
+
+app.use(rapidfyJs.secureHeaders());
+app.use(rapidfyJs.rateLimit());
+app.onClose(() => rapidfyJs.disconnectDB());
+app.enableGracefulShutdown();                 // Finish running requests on SIGTERM
+```
+
+Set `NODE_ENV=production`, and protect `/docs` with `guard` if the API is not public.
 
 ## Contributing
-We welcome contributions from the community! If you have any ideas, bug reports, or feature requests, please submit them to our [GitHub repository](https://github.com/KimmyLps/rapidfy-js.git).
+
+Report bugs and ideas in the [issues](https://github.com/KimmyLps/rapidfy-js/issues). To work on the code:
+
+```bash
+git clone https://github.com/KimmyLps/rapidfy-js.git
+cd rapidfy-js
+npm install
+npm test
+npm run dev   # Starts examples/v1 with documentation at http://localhost:3000/docs
+```
 
 ## License
-RapidfyJS is released under the [MIT License](https://opensource.org/licenses/MIT).
+
+[MIT](LICENSE). The documentation page includes the [Overpass](https://github.com/RedHatOfficial/Overpass) fonts under the SIL Open Font License and [Swagger UI](https://github.com/swagger-api/swagger-ui) under the Apache License 2.0.
