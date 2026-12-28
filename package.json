@@ -59,10 +59,12 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "ioredis": "^6.2.0",
     "jest": "^30.5.2",
     "mongodb": "^8.0.0",
     "mysql2": "^3.27.0",
     "pg": "^8.23.1",
+    "redis": "^6.4.0",
     "typescript": "^7.1.2"
   },
   "peerDependencies": {

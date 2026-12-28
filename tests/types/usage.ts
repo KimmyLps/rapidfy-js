@@ -31,3 +31,19 @@ const result = app.get('/v', (req) => {
 });
 const server = result.listen(3000, () => {});
 server.close();
+
+const auth = rapidfyJs.auth<{ id: number; level: string }>({
+    secret: ['a', Buffer.from('b')], expiresIn: '15m', loadUser: async (claims) => (claims.sub ? { id: 1, level: 'admin' } : null), getRoles: (user) => user.level,
+});
+app.get('/me/:id', auth.requireLogin, auth.requireRole('admin'), (req, res) => res.json(req.params.id));
+app.group('/staff', auth.requireRole('admin', 'editor'), (staff) => { staff.get('/', (req, res) => res.json(req.user)); });
+const token: string = auth.sign({ sub: 1, roles: ['admin'] }, { expiresIn: 60 });
+auth.verify(token).exp?.toFixed();
+rapidfyJs.hashPassword('x').then((hash) => rapidfyJs.verifyPassword('x', hash)).then((ok: boolean) => ok);
+// @ts-expect-error A secret is required.
+rapidfyJs.auth({});
+
+import { createClient } from 'redis';
+import IORedis = require('ioredis');
+app.use(rapidfyJs.rateLimit({ store: rapidfyJs.redisStore(createClient()), passOnStoreError: true }));
+app.use(rapidfyJs.rateLimit({ store: rapidfyJs.redisStore(new IORedis.Redis(), { prefix: 'a:', timeout: 500 }) }));

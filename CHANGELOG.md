@@ -18,6 +18,8 @@
 - API documentation generated from the routes: `app.docs()`.
 - Route options with `schema`: the request is validated, converted and documented from one definition.
 - Middleware: `static`, `secureHeaders`, `rateLimit`, `compress`, `logger`, `requestId`, `text`, `raw`.
+- Login: `auth()` with JSON Web Tokens and roles, `hashPassword()` and `verifyPassword()`.
+- `redisStore()`, so that `rateLimit()` works across processes. A store that fails gives status 503, or no limit with `passOnStoreError`.
 - Routing: nested routers, `group()`, `route()`, wildcards, optional and constrained parameters, automatic `HEAD`, `OPTIONS` and 405 answers.
 - Error middleware, `app.onError()`, `app.onNotFound()` and `HttpError`.
 - `app.close()`, `app.onClose()` and `app.enableGracefulShutdown()`.

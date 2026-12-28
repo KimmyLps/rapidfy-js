@@ -1,0 +1,119 @@
+'use strict';
+
+const HttpError = require('../core/HttpError');
+const parseDuration = require('../utils/duration');
+const { signToken, readToken } = require('./jwt');
+
+const OPTIONS = ['secret', 'expiresIn', 'issuer', 'audience', 'getToken', 'getRoles', 'loadUser'];
+
+function toSecrets(secret) {
+    const secrets = [].concat(secret === undefined || secret === null ? [] : secret);
+    if (secrets.length === 0) throw new TypeError('auth() needs a secret, e.g. process.env.JWT_SECRET');
+    for (const item of secrets) {
+        if ((typeof item !== 'string' && !Buffer.isBuffer(item)) || Buffer.byteLength(item) < 32) {
+            throw new TypeError('The secret for auth() must have at least 32 bytes, or its tokens can be forged');
+        }
+    }
+    return secrets;
+}
+
+const defaultRoles = (user) => user.roles || user.role;
+
+function unauthorized(message, isInvalid) {
+    return new HttpError(401, message, { headers: { 'WWW-Authenticate': isInvalid ? 'Bearer error="invalid_token"' : 'Bearer' } });
+}
+
+/**
+ * Login with JSON Web Tokens, and access by role.
+ * @param {object} options
+ * @param {string|Buffer|Array} options.secret - At least 32 bytes. In a list the first one signs and all of
+ *   them verify, so that a secret can be replaced without logging everyone out.
+ * @param {string|number} [options.expiresIn='1h'] - Seconds, or a text such as '15m' or '7d'.
+ * @param {string} [options.issuer] - Added to new tokens and required in received ones.
+ * @param {string} [options.audience] - Added to new tokens and required in received ones.
+ * @param {(req) => string} [options.getToken] - Default: the "Authorization: Bearer" header.
+ * @param {(claims, req) => object} [options.loadUser] - Turns the claims into `req.user`. Without a
+ *   result the request gets a 401 answer, e.g. for deleted users.
+ * @param {(user) => string|string[]} [options.getRoles] - Default: `user.roles` or `user.role`.
+ */
+function auth(options = {}) {
+    for (const name of Object.keys(options)) {
+        if (!OPTIONS.includes(name)) throw new TypeError(`Unknown auth option '${name}'`);
+    }
+    const { issuer, audience, loadUser, getToken = (req) => req.bearerToken(), getRoles = defaultRoles } = options;
+    const secrets = toSecrets(options.secret);
+    const lifetime = parseDuration(options.expiresIn === undefined ? '1h' : options.expiresIn, 'expiresIn');
+    // Requests this login has checked. req.user is no proof, because any middleware can set it.
+    const checked = new WeakMap();
+
+    function sign(claims, { expiresIn } = {}) {
+        if (claims === null || typeof claims !== 'object' || Array.isArray(claims)) throw new TypeError('sign() needs an object with claims');
+        const now = Math.floor(Date.now() / 1000);
+        return signToken({
+            ...claims,
+            ...(issuer === undefined ? {} : { iss: issuer }),
+            ...(audience === undefined ? {} : { aud: audience }),
+            iat: now,
+            exp: now + (expiresIn === undefined ? lifetime : parseDuration(expiresIn, 'expiresIn')),
+        }, secrets[0]);
+    }
+
+    function verify(token) {
+        const claims = readToken(token, secrets);
+        const now = Date.now() / 1000;
+        if (!claims || typeof claims.exp !== 'number'
+            || (claims.nbf !== undefined && !(claims.nbf <= now))
+            || (issuer !== undefined && claims.iss !== issuer)
+            || (audience !== undefined && ![].concat(claims.aud).includes(audience))) {
+            throw unauthorized('Invalid token', true);
+        }
+        if (claims.exp <= now) throw unauthorized('Token expired', true);
+        return claims;
+    }
+
+    async function login(req, token) {
+        const claims = verify(token);
+        const user = loadUser ? await loadUser(claims, req) : claims;
+        if (!user) throw unauthorized('Invalid token', true);
+        checked.set(req, user);
+        req.user = user;
+        return user;
+    }
+
+    async function requireUser(req) {
+        if (checked.has(req)) return checked.get(req);
+        const token = getToken(req);
+        if (!token) throw unauthorized('Login required', false);
+        return login(req, token);
+    }
+
+    async function requireLogin(req, res, next) {
+        await requireUser(req);
+        return next();
+    }
+
+    async function optionalLogin(req, res, next) {
+        const token = getToken(req);
+        if (token) await login(req, token);
+        else req.user = null;
+        return next();
+    }
+
+    function requireRole(...names) {
+        const allowed = names.flat();
+        if (allowed.length === 0 || !allowed.every((name) => typeof name === 'string' && name)) {
+            throw new TypeError('requireRole() needs at least one role name');
+        }
+        return async (req, res, next) => {
+            const roles = [].concat(getRoles(await requireUser(req)));
+            if (!roles.some((role) => allowed.includes(role))) {
+                throw new HttpError(403, 'You do not have access to this', { headers: { 'WWW-Authenticate': 'Bearer error="insufficient_scope"' } });
+            }
+            return next();
+        };
+    }
+
+    return { sign, verify, requireLogin, optionalLogin, requireRole };
+}
+
+module.exports = auth;

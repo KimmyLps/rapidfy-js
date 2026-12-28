@@ -28,6 +28,7 @@ A request with a missing name gets a 400 answer that says so, and `/docs` shows 
 * [Routing](#routing)
 * [Middleware](#middleware)
 * [Validation](#validation)
+* [Login and roles](#login-and-roles)
 * [API documentation](#api-documentation)
 * [Requests and responses](#requests-and-responses)
 * [File uploads](#file-uploads)
@@ -95,12 +96,25 @@ app.use((req, res, next) => { req.startedAt = Date.now(); next(); });
 | `static(folder)` | Serves files | `maxAge`, `index`, `spa` |
 | `cors()` | Allows requests from other websites | `origin`, `credentials`, `methods` |
 | `secureHeaders()` | Sets security headers such as a content security policy | Any header name, with a new value or `false` |
-| `rateLimit()` | Limits requests per client | `max`, `windowMs`, `key`, `store` |
+| `rateLimit()` | Limits requests per client | `max`, `windowMs`, `key`, `store`, `passOnStoreError` |
 | `compress()` | Compresses responses with Brotli or gzip | `threshold` (`'1kb'`) |
 | `logger()` | Logs requests | `format` (`dev`, `short`, `tiny`, `combined`, `json`), `stream`, `skip` |
 | `requestId()` | Adds an id in `req.id` and `X-Request-Id` | `header`, `trustHeader` |
 
-`rateLimit()` counts in memory. If you run several processes, pass a `store` with an `increment(key, windowMs)` method that returns `{ count, resetAt }`.
+`rateLimit()` counts in the memory of one process. If you run several, let them count together in Redis, with a client of the [`redis`](https://www.npmjs.com/package/redis) or [`ioredis`](https://www.npmjs.com/package/ioredis) package:
+
+```javascript
+const redis = require('redis').createClient({ url: process.env.REDIS_URL });
+redis.on('error', (err) => console.error('Redis:', err.message));
+await redis.connect();
+
+app.use(rapidfyJs.rateLimit({ max: 100, store: rapidfyJs.redisStore(redis) }));
+app.use('/search', rapidfyJs.rateLimit({ max: 10, store: rapidfyJs.redisStore(redis, { prefix: 'search:' }) }));
+```
+
+Every limit needs its own `prefix`. While Redis does not answer, requests get status 503. Set `passOnStoreError: true` to let them through without a limit instead; keep the default for a login route, where the limit stops people from guessing passwords.
+
+For another database, pass a `store` with an `increment(key, windowMs)` method that returns `{ count, resetAt }`.
 
 ## Validation
 
@@ -153,6 +167,50 @@ rapidfyJs.addRule('slug', (value) => /^[a-z0-9-]+$/.test(value), '{field} may on
 const app = rapidfyJs({ locale: 'th' }); // กรุณาระบุ Name
 ```
 
+## Login and roles
+
+`auth()` creates and checks JSON Web Tokens (JWT), without extra packages. The secret needs at least 32 bytes: `node -p "crypto.randomBytes(32).toString('hex')"`.
+
+```javascript
+const auth = rapidfyJs.auth({ secret: process.env.JWT_SECRET, expiresIn: '1h' });
+
+app.post('/login', {
+  schema: { body: { email: 'required|email', password: 'required|string' } },
+}, rapidfyJs.rateLimit({ max: 10 }), async (req, res) => {
+  const { email, password } = req.valid.body;
+  const user = await findUser(email);
+  // Also call this for an unknown user, so that the time it takes does not reveal who has an account.
+  if (!await rapidfyJs.verifyPassword(password, user?.passwordHash)) {
+    throw new rapidfyJs.HttpError(401, 'Wrong email or password');
+  }
+  res.json({ token: auth.sign({ sub: user.id, roles: user.roles }) });
+});
+
+app.get('/me', auth.requireLogin, (req, res) => res.json(req.user));
+app.delete('/users/:id', auth.requireRole('admin'), removeUser);
+app.group('/reports', auth.requireRole('admin', 'editor'), (reports) => { /* ... */ });
+```
+
+Clients send the token as `Authorization: Bearer <token>`. Store passwords with `await rapidfyJs.hashPassword(password)`, never as plain text. Anyone can read what is inside a token, so do not put secrets in it.
+
+| | |
+| --- | --- |
+| `auth.requireLogin` | Sets `req.user` to the claims of the token, or answers 401 |
+| `auth.requireRole('admin', 'editor')` | Also answers 403 unless the user has one of the roles, in `user.roles` or `user.role` |
+| `auth.optionalLogin` | Lets visitors in with `req.user = null`; a wrong or expired token still gets 401 |
+| `auth.sign(claims, { expiresIn })`, `auth.verify(token)` | Create and check a token yourself |
+
+| Option | |
+| --- | --- |
+| `secret` | A list replaces a secret without logging everyone out: the first one signs, all of them verify |
+| `expiresIn` | Seconds, or `'30s'`, `'15m'`, `'12h'`, `'7d'`; one hour by default |
+| `loadUser` | `async (claims, req) => user`, the value for `req.user`. Return nothing to refuse the token |
+| `getToken` | Where the token is, e.g. `(req) => req.cookies.token` |
+| `getRoles` | Where the roles are, e.g. `(user) => user.permissions` |
+| `issuer`, `audience` | Added to new tokens and required in received ones |
+
+A token stays valid until it expires, even if the user is deleted or loses a role. Use `loadUser` to look the user up on every request when that has to take effect at once.
+
 ## API documentation
 
 `app.docs()` serves an interactive page at `/docs` and the OpenAPI 3.1 document at `/openapi.json`. Both are created from your routes and their schemas.
@@ -172,10 +230,10 @@ app.delete('/orders/:id', {
   tags: ['Orders'],
   security: [{ token: [] }],
   responses: { 204: 'Cancelled', 404: 'No order has this id' },
-}, requireLogin, cancelOrder);
+}, auth.requireLogin, cancelOrder);
 ```
 
-`security` describes a route; it does not protect it. Add middleware for that, like `requireLogin` above. Set `hidden: true` to leave a route out. If you prefer Swagger UI, pass `ui: 'swagger'`.
+`security` describes a route; it does not protect it. Add middleware for that, like `auth.requireLogin` above. Set `hidden: true` to leave a route out. If you prefer Swagger UI, pass `ui: 'swagger'`.
 
 ## Requests and responses
 

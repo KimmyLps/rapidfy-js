@@ -7,7 +7,12 @@
  */
 const assert = require('node:assert/strict');
 const { after, before, describe, test } = require('node:test');
+const { setTimeout: sleep } = require('node:timers/promises');
+const IORedis = require('ioredis');
+const { createClient } = require('redis');
+const rapidfyJs = require('..');
 const { DatabaseManager } = require('../src/core/DatabaseManager');
+const { start, stopAll } = require('./helpers');
 
 const host = process.env.DB_HOST || '127.0.0.1';
 const sql = { host, user: 'root', password: 'secret', database: 'rapidfy' };
@@ -117,5 +122,66 @@ describe('mongodb', () => {
     test('a missing address or server is reported', async () => {
         await assert.rejects(db.connect('other', 'mongodb', {}), /needs a connection string/);
         await assert.rejects(db.connect('other', 'mongodb', { uri: `mongodb://${host}:1`, options: { serverSelectionTimeoutMS: 300 } }), /ECONNREFUSED/);
+    });
+});
+
+const redisUrl = `redis://${host}:${process.env.REDIS_PORT || 6379}`;
+const REDIS = {
+    redis: async () => {
+        const client = createClient({ url: redisUrl });
+        await client.connect();
+        return { client, admin: (...command) => client.sendCommand(command), close: () => client.close() };
+    },
+    ioredis: async () => {
+        const client = new IORedis(redisUrl);
+        return { client, admin: (...command) => client.call(...command), close: () => client.quit() };
+    },
+};
+
+for (const [driver, open] of Object.entries(REDIS)) describe(`rate limit with ${driver}`, () => {
+    let first;
+    let second;
+    before(async () => {
+        [first, second] = [await open(), await open()];
+        await first.admin('FLUSHDB');
+    });
+    after(() => Promise.all([first.close(), second.close()]));
+
+    test('two servers share one limit', async () => {
+        const apps = [first, second].map(({ client }) => {
+            const app = rapidfyJs({ logErrors: false });
+            app.use(rapidfyJs.rateLimit({ max: 5, windowMs: 60000, store: rapidfyJs.redisStore(client) }));
+            app.get('/', (req, res) => res.json(null));
+            return app;
+        });
+        try {
+            const servers = await Promise.all(apps.map(start));
+            const responses = await Promise.all(Array.from({ length: 12 }, (_, i) => servers[i % 2].fetch('/')));
+            assert.deepEqual(responses.map(({ status }) => status).sort(), [...Array(5).fill(200), ...Array(7).fill(429)]);
+            const seconds = Number(responses[0].headers.get('ratelimit-reset'));
+            assert.ok(seconds > 50 && seconds <= 60, `reset in ${seconds} s`);
+        } finally {
+            await stopAll();
+        }
+    });
+
+    test('a window starts at the first request, ends, and leaves nothing behind', async () => {
+        const store = rapidfyJs.redisStore(first.client, { prefix: 'short:' });
+        assert.equal((await store.increment('a', 150.5)).count, 1);
+        await sleep(100);
+        assert.equal((await store.increment('a', 150.5)).count, 2);
+        assert.equal((await store.increment('b', 150.5)).count, 1);
+        await sleep(100);
+        assert.equal(await first.admin('EXISTS', 'short:a'), 0);
+        assert.equal((await store.increment('a', 150.5)).count, 1);
+    });
+
+    test('a counter without an end gets one', async () => {
+        const store = rapidfyJs.redisStore(first.client, { prefix: 'stuck:' });
+        await first.admin('SET', 'stuck:a', '99');
+        const { count, resetAt } = await store.increment('a', 5000);
+        assert.equal(count, 100);
+        assert.ok(resetAt > Date.now() + 4000);
+        assert.ok(await first.admin('PTTL', 'stuck:a') > 0);
     });
 });
