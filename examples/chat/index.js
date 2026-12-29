@@ -35,8 +35,7 @@ app.ws('/chat/:room', {
     schema: { params: { room: 'required|string|max:50' }, query: { name: 'required|string|max:30' } },
 }, (socket, req) => {
     const { params: { room }, query: { name } } = req.valid;
-    // Each server only knows its own people, so with several of them the number is left out.
-    const announce = (text) => app.sockets.broadcast(room, { text, people: process.env.REDIS_URL ? undefined : app.sockets.in(room).length });
+    const announce = (text) => app.sockets.broadcast(room, { text });
 
     socket.join(room);
     announce(`${name} joined`);
@@ -46,6 +45,11 @@ app.ws('/chat/:room', {
         app.sockets.broadcast(room, { from: name, text: message.text });
     });
     socket.onClose(() => announce(`${name} left`));
+});
+
+// Every server tells its own clients how many people are in the room, on all servers together.
+app.sockets.onCount((room, people) => {
+    for (const socket of app.sockets.in(room)) socket.send({ people });
 });
 
 app.enableGracefulShutdown();

@@ -73,6 +73,7 @@ app.ws('/c', { heartbeat: 0 }, (socket) => { socket.send(Buffer.from('a')); });
 // @ts-expect-error Unknown option.
 app.ws('/d', { jsn: true }, () => {});
 for (const socket of app.sockets) socket.terminate();
+const online: number = app.sockets.onCount((room, count) => room.repeat(count)).count(7);
 const reached: number = app.sockets.broadcast('news', [1], { except: app.sockets.in('news')[0] });
 app.sockets.use(rapidfyJs.redisBroker(createClient())).broadcast('news', 1);
 rapidfyJs().sockets.use(rapidfyJs.redisBroker(new IORedis.Redis(), { channel: 'shop', timeout: 500 }));
