@@ -30,6 +30,7 @@
 - Login: `auth()` with JSON Web Tokens and roles, `hashPassword()` and `verifyPassword()`.
 - `redisStore()`, so that `rateLimit()` works across processes. A store that fails gives status 503, or no limit with `passOnStoreError`.
 - WebSocket routes: `app.ws()` and `router.ws()` with the middleware, login and validation of normal routes, rooms, and `app.sockets.broadcast()`.
+- `app.sockets.use(redisBroker(client))`, so that broadcasts to a room reach the clients of every process and server.
 - Plugins: `app.register()`, `app.extend()`, and `app.onStart()`, which `listen()` waits for.
 - Routing: nested routers, `group()`, `route()`, wildcards, optional and constrained parameters, automatic `HEAD`, `OPTIONS` and 405 answers.
 - Error middleware, `app.onError()`, `app.onNotFound()` and `HttpError`.

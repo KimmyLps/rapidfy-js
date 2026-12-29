@@ -27,6 +27,7 @@ join.addEventListener('submit', (event) => {
     status.textContent = 'Connecting';
     socket = new WebSocket(url);
     socket.onopen = () => {
+        status.textContent = room;
         join.hidden = true;
         messages.hidden = send.hidden = false;
         send.elements.text.focus();

@@ -10,6 +10,7 @@ const { after, before, describe, test } = require('node:test');
 const { setTimeout: sleep } = require('node:timers/promises');
 const IORedis = require('ioredis');
 const { createClient } = require('redis');
+const { WebSocket } = require('ws');
 const rapidfyJs = require('..');
 const { DatabaseManager } = require('../src/core/DatabaseManager');
 const { start, stopAll } = require('./helpers');
@@ -184,4 +185,82 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`rate limit with ${
         assert.ok(resetAt > Date.now() + 4000);
         assert.ok(await first.admin('PTTL', 'stuck:a') > 0);
     });
+});
+
+for (const [driver, open] of Object.entries(REDIS)) describe(`WebSocket rooms with ${driver}`, () => {
+    let redis;
+    let clients;
+    before(async () => { redis = [await open(), await open()]; });
+    after(() => Promise.all(redis.map(({ close }) => close())));
+
+    /** Starts one application per Redis client, each with one member in the room. */
+    async function startRooms(options) {
+        const apps = redis.map(({ client }) => {
+            const app = rapidfyJs({ logErrors: false });
+            app.sockets.use(rapidfyJs.redisBroker(client, options));
+            app.ws('/:room', (socket, req) => { socket.join(req.params.room).send('ready'); });
+            return app;
+        });
+        const servers = await Promise.all(apps.map(start));
+        clients = await Promise.all(servers.map(async ({ port }) => {
+            const client = new WebSocket(`ws://127.0.0.1:${port}/1`);
+            client.received = [];
+            client.on('message', (data, isBinary) => client.received.push(isBinary ? data : data.toString()));
+            while (client.received.length === 0) await sleep(5);
+            client.received.length = 0;
+            return client;
+        }));
+        return apps;
+    }
+
+    async function until(check) {
+        for (let i = 0; i < 300; i++) {
+            if (await check()) return;
+            await sleep(10);
+        }
+        assert.fail(`Never became true: ${check}`);
+    }
+
+    test('text and bytes arrive once, in order, on every server', async () => {
+        try {
+            const apps = await startRooms();
+            const expected = ['สวัสดี 🎉', Buffer.from([0, 10, 255]), '{"n":1}', ...Array.from({ length: 200 }, (_, i) => `m${i}`)];
+            for (const data of ['สวัสดี 🎉', Buffer.from([0, 10, 255]), { n: 1 }, ...expected.slice(3)]) assert.equal(apps[0].sockets.broadcast(1, data), 1);
+            await until(() => clients[1].received.length >= expected.length);
+            await sleep(50);
+            for (const { received } of clients) assert.deepEqual(received, expected);
+        } finally {
+            await stopAll();
+        }
+        await until(async () => Number((await redis[0].admin('PUBSUB', 'NUMSUB', 'rapidfy:sockets'))[1]) === 0);
+    });
+
+    test('listens again after the connection was lost', async () => {
+        try {
+            const [app] = await startRooms({ channel: 'other' });
+            await redis[0].admin('CLIENT', 'KILL', 'TYPE', 'pubsub');
+            await until(async () => {
+                app.sockets.broadcast(1, 'back');
+                return clients[1].received.includes('back');
+            });
+        } finally {
+            await stopAll();
+        }
+    });
+});
+
+test('without Redis the application does not start', async () => {
+    const lost = createClient({ url: `redis://${host}:1` });
+    const lostIO = new IORedis({ host, port: 1, lazyConnect: true });
+    for (const client of [lost, lostIO]) {
+        client.on('error', () => {});
+        const app = rapidfyJs({ logErrors: false });
+        app.sockets.use(rapidfyJs.redisBroker(client, { timeout: 300 }));
+        await assert.rejects(app.ready(), /could not connect to Redis: .*ECONNREFUSED/);
+        await app.close();
+    }
+    const app = rapidfyJs();
+    app.sockets.use(rapidfyJs.redisBroker(createClient({ url: redisUrl })));
+    await assert.rejects(app.ready(), /could not connect to Redis: The client is closed/);
+    await app.close();
 });
