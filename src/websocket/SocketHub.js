@@ -105,11 +105,7 @@ class SocketHub {
             this._counts.start();
         });
         app.onClose(async () => {
-            this._counts.stop();
-            let timer;
-            const expired = new Promise((resolve) => { timer = setTimeout(resolve, FLUSH_TIMEOUT); });
-            await Promise.race([Promise.all(this._publishing), expired]);
-            clearTimeout(timer);
+            await this._flush(); // Other hooks may have sent something.
             if (typeof unsubscribe === 'function') await unsubscribe();
             unsubscribe = undefined;
         });
@@ -152,6 +148,14 @@ class SocketHub {
             .catch((err) => this._reportBroker(err))
             .finally(() => this._publishing.delete(sending));
         this._publishing.add(sending);
+    }
+
+    /** Waits until the broker has the messages, but not forever. */
+    async _flush() {
+        let timer;
+        const expired = new Promise((resolve) => { timer = setTimeout(resolve, FLUSH_TIMEOUT); });
+        await Promise.race([Promise.all(this._publishing), expired]);
+        clearTimeout(timer);
     }
 
     /** A message from the broker, which also returns our own. */
@@ -222,6 +226,9 @@ class SocketHub {
         ]);
         await Promise.race([done, expired]);
         clearTimeout(timer);
+        // Not in an onClose hook: one of the application may close Redis before that.
+        this._counts.stop();
+        await this._flush();
     }
 }
 
