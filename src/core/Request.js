@@ -124,5 +124,7 @@ lazy(Request.prototype, 'signal', createSignal);
 Request.prototype.settings = {};
 /** Whether the client asks for a WebSocket connection. */
 Request.prototype.isWebSocket = false;
+/** Set by app.observe(). */
+Request.prototype._observation = undefined;
 
 module.exports = { Request, toObject };

@@ -1,5 +1,8 @@
 'use strict';
 
+const context = require('../observability/context');
+const { traceQuery, traceClient, traceMongo } = require('../observability/database');
+
 const TYPES = {
     mysql: 'mysql', mariadb: 'mysql',
     postgresql: 'postgresql', postgres: 'postgresql', pg: 'postgresql',
@@ -67,16 +70,17 @@ class DatabaseManager {
         }
         // Two connects for one name at the same time share a single pool.
         if (!this.pending.has(name)) {
-            this.pending.set(name, this._open(kind, config).finally(() => this.pending.delete(name)));
+            this.pending.set(name, this._open(kind, config, type).finally(() => this.pending.delete(name)));
         }
         this.connections[name] = await this.pending.get(name);
     }
 
-    async _open(type, config) {
+    async _open(type, config, name) {
         const driver = this.load(type);
         if (type === 'mongodb') {
             if (!config || !config.uri) throw new Error('[RapidfyJS DB] MongoDB needs a connection string: { uri: \'mongodb://localhost:27017/shop\' }');
-            const client = new driver.MongoClient(config.uri, config.options);
+            const client = new driver.MongoClient(config.uri, context.isObserving ? { ...config.options, monitorCommands: true } : config.options);
+            if (context.isObserving) traceMongo(client);
             try {
                 await client.connect();
             } catch (err) {
@@ -97,7 +101,7 @@ class DatabaseManager {
             await pool.end().catch(() => {});
             throw err;
         }
-        return { type, pool };
+        return { type, system: name === 'mariadb' ? name : type, pool };
     }
 
     /**
@@ -151,11 +155,18 @@ class DatabaseManager {
      */
     async transaction(callback, name = 'default') {
         const conn = this.getConnection(name);
+        const span = context.current();
+        const run = () => this._transaction(conn, callback);
         if (conn.type === 'mongodb') {
             throw new Error('[RapidfyJS DB] Transaction method only supported for SQL databases (MySQL/MariaDB, PostgreSQL).');
         }
+        // As a step of its own, a transaction also shows the time it waited for a free connection.
+        return span ? span.observer.trace(span, 'transaction', { 'db.system.name': conn.system }, run) : run();
+    }
 
+    async _transaction(conn, callback) {
         const client = await (conn.type === 'mysql' ? conn.pool.getConnection() : conn.pool.connect());
+        const restore = traceClient(conn, client);
         let broken = false;
         try {
             await client.query('START TRANSACTION');
@@ -170,6 +181,7 @@ class DatabaseManager {
             }
             throw error;
         } finally {
+            restore();
             // A connection that could not roll back must not go back into the pool.
             if (!broken) client.release();
             else if (conn.type === 'mysql') client.destroy();
@@ -184,7 +196,8 @@ class DatabaseManager {
      * @param {string} [name='default'] - Connection name.
      */
     async query(sql, values = [], name = 'default') {
-        const [rows] = await this._require(name, 'mysql', 'query').pool.execute(...expandLists(sql, values));
+        const conn = this._require(name, 'mysql', 'query');
+        const [rows] = await traceQuery(conn, sql, () => conn.pool.execute(...expandLists(sql, values)));
         return rows;
     }
 
@@ -195,7 +208,8 @@ class DatabaseManager {
      * @param {string} [name] - Connection name; 'postgres' or else 'default'.
      */
     async pgQuery(text, values = [], name = this.connections.postgres ? 'postgres' : 'default') {
-        const result = await this._require(name, 'postgresql', 'pgQuery').pool.query(text, values);
+        const conn = this._require(name, 'postgresql', 'pgQuery');
+        const result = await traceQuery(conn, text, () => conn.pool.query(text, values));
         return result.rows;
     }
 

@@ -6,6 +6,7 @@
  * It uses Node's test runner, because the MongoDB driver cannot connect from inside Jest.
  */
 const assert = require('node:assert/strict');
+const http = require('node:http');
 const { after, before, describe, test } = require('node:test');
 const { setTimeout: sleep } = require('node:timers/promises');
 const IORedis = require('ioredis');
@@ -451,5 +452,52 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`sessions with ${dr
         const client = { call: first.client.call && (() => {}), eval: () => new Promise(() => {}), publish() {}, duplicate() {} };
         const auth = rapidfyJs.auth({ secret, sessions: { store: rapidfyJs.redisSessions(client, { timeout: 50 }) } });
         await assert.rejects(auth.login({ sub: 7 }), { status: 503 });
+    });
+});
+
+for (const type of Object.keys(SERVERS)) describe(`observe() with ${type}`, () => {
+    test('queries become steps of the request that made them', async () => {
+        const spans = [];
+        const collector = http.createServer((req, res) => {
+            let body = '';
+            req.on('data', (chunk) => { body += chunk; });
+            req.on('end', () => {
+                spans.push(...JSON.parse(body).resourceSpans[0].scopeSpans[0].spans);
+                res.end('{}');
+            });
+        });
+        await new Promise((resolve) => collector.listen(0, '127.0.0.1', resolve));
+        const app = rapidfyJs().observe({ logs: false, traces: { endpoint: `http://127.0.0.1:${collector.address().port}` } });
+        await connect(type);
+        const work = {
+            mongodb: async () => {
+                await db.getMongoDb().collection('steps').insertOne({ secret: 'value' });
+                await db.getMongoDb().collection('steps').find({ secret: 'value' }).toArray();
+            },
+            postgres: () => db.transaction((client) => client.query("SELECT 'value' AS a, $1::int AS b", [1])),
+        }[type] || (() => db.transaction((client) => client.execute("SELECT 'value' AS a, ? AS b", [1])));
+        app.get('/:nr', async (req, res) => {
+            await work();
+            res.send(req.traceId);
+        });
+        const { fetch: get } = await start(app);
+        try {
+            // More requests than connections, so that some have to wait for one.
+            const ids = await Promise.all(Array.from({ length: 8 }, async (_, nr) => (await get(`/${nr}`)).text()));
+            await stopAll();
+            for (const id of ids) {
+                const own = spans.filter((span) => span.traceId === id);
+                const root = own.find((span) => span.name === 'GET /:nr');
+                const names = own.filter((span) => span !== root).map((span) => span.name);
+                assert.deepEqual(names, type === 'mongodb' ? ['insert steps', 'find steps'] : ['START', 'SELECT', 'COMMIT', 'transaction']);
+                assert.ok(own.every((span) => span === root || span.parentSpanId));
+            }
+            assert.ok(!JSON.stringify(spans).includes('value AS') && !JSON.stringify(spans).includes("'value'"));
+            const system = JSON.stringify(spans).match(/"db.system.name","value":\{"stringValue":"(\w+)"/)[1];
+            assert.equal(system, type === 'postgres' ? 'postgresql' : type);
+        } finally {
+            await db.disconnectAll();
+            collector.close();
+        }
     });
 });

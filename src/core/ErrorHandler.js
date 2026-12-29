@@ -11,6 +11,7 @@ function resolveStatus(err) {
 /** Prints errors that are the server's fault. */
 function logError(req, thrown, settings) {
     if (resolveStatus(thrown) >= 500 && settings.logErrors !== false) {
+        if (req._observation && req._observation.logError(thrown)) return;
         // The address is no part of the format: a "%s" in it would swallow the error.
         console.error('[RapidfyJS] %s %s failed:', req.method, req.url, thrown);
     }
@@ -28,6 +29,8 @@ function handleError(req, res, thrown, settings = {}) {
     const err = thrown !== null && typeof thrown === 'object' ? thrown : new Error(String(thrown));
     const status = resolveStatus(err);
 
+    const observation = req._observation;
+    if (observation && observation.error === undefined) observation.error = thrown;
     logError(req, thrown, settings);
 
     if (res.writableEnded) return;

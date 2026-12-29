@@ -2,7 +2,7 @@
 
 const TARGETS = ['app', 'request', 'response'];
 // Set anew for every request, so an addition with one of these names would be lost.
-const PER_REQUEST = ['params', 'body', 'valid', 'files', 'route', 'pathname', 'mountDepth', 'rawBody', 'res', 'req'];
+const PER_REQUEST = ['params', 'body', 'valid', 'files', 'route', 'pathname', 'mountDepth', 'rawBody', 'res', 'req', '_observation'];
 
 /**
  * Installs a plugin on an application.
