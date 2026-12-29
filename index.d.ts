@@ -379,6 +379,94 @@ declare namespace rapidfyJs {
         skip?: (req: Request) => boolean;
     }
 
+    // ------------------------------------------------------------ Background jobs
+
+    export interface JobOptions {
+        /** How often a job may run until it works. Defaults to 3. */
+        attempts?: number;
+        /** Wait before the second attempt, doubled for each one after it: seconds, or a text such as '10s'. Or a function that returns the seconds. */
+        backoff?: number | string | ((attempt: number, err: any) => Awaitable<number>);
+        /** Jobs of this kind that one process runs at the same time. Defaults to 5. */
+        concurrency?: number;
+        /** Milliseconds until an attempt counts as failed. No limit by default. */
+        timeout?: number;
+        /** Runs the job by itself: a cron expression such as '0 8 * * mon-fri', or a duration such as '15m'. */
+        schedule?: string;
+        /** For the schedule, such as 'Asia/Bangkok'. Defaults to that of the server. */
+        timezone?: string;
+        /** Run once at the start if runs were missed while no server was up. Defaults to true. */
+        catchUp?: boolean;
+    }
+    export interface Job<Data = any> {
+        readonly id: string;
+        readonly name: string;
+        readonly data: Data;
+        /** 1 for the first try. */
+        readonly attempt: number;
+        readonly attempts: number;
+        readonly createdAt: Date;
+        /** The time of the schedule that this run is for. */
+        readonly scheduledFor?: Date;
+        /** Aborted at the time limit, or when the process stops. Pass it on to fetch() and other slow work. */
+        readonly signal: AbortSignal;
+    }
+    export interface FailedJob<Data = any> {
+        id: string;
+        data: Data;
+        attempt: number;
+        createdAt: Date;
+        failedAt: Date;
+        error: Error;
+    }
+    export interface JobType<Data = any> {
+        readonly name: string;
+        /** Adds a job. `added` is false when one with this id is waiting or running already. */
+        add(...args: undefined extends Data ? [data?: Data, options?: AddJobOptions] : [data: Data, options?: AddJobOptions]): Promise<{ id: string; added: boolean }>;
+        /** Jobs that used up their attempts, latest first. */
+        failed(options?: { limit?: number }): Promise<Array<FailedJob<Data>>>;
+        /** Runs a failed job again. */
+        retry(id: string | number): Promise<boolean>;
+        /** Deletes a waiting or failed job. */
+        remove(id: string | number): Promise<boolean>;
+        counts(): Promise<{ waiting: number; delayed: number; running: number; failed: number }>;
+    }
+    export interface AddJobOptions {
+        /** Seconds, or a text such as '10m'. */
+        delay?: number | string;
+        at?: Date;
+        /** While a job with this id is waiting or running, no other one is added. */
+        id?: string | number;
+    }
+    export interface Jobs {
+        define<Data = any>(name: string, handler: (data: Data, job: Job<Data>) => unknown): JobType<Data>;
+        define<Data = any>(name: string, options: JobOptions, handler: (data: Data, job: Job<Data>) => unknown): JobType<Data>;
+        /** Runs jobs in this process, for a worker without an application. */
+        start(): Promise<void>;
+        /** Waits for running jobs. After the timeout (10000 ms) they go back into the queue. */
+        stop(options?: { timeout?: number }): Promise<void>;
+        /** For app.register(jobs). */
+        register(app: Application): void;
+    }
+    /** memoryJobs() or redisJobs(). */
+    export interface JobStore { claim(...args: any[]): any }
+
+    /** Work in the background: now, later or on a schedule. */
+    export function jobs(options?: {
+        /** Defaults to memoryJobs(). */
+        store?: JobStore;
+        /** Called instead of printing errors. Without `job` the store has a problem, without `next` the job will not run again. */
+        onError?: (err: any, job?: Omit<Job, 'signal'>, next?: { retryIn: number }) => unknown;
+    }): Jobs;
+    /** Jobs in the memory of this process. They are lost when it stops. */
+    export function memoryJobs(): JobStore;
+    /** Jobs in Redis, for several processes. Takes a connected client of the `redis` or `ioredis` package and opens a second connection. */
+    export function redisJobs(client: { eval(...args: any[]): any; publish(...args: any[]): any; duplicate(...args: any[]): any }, options?: {
+        /** Applications that share a Redis server need different ones. Defaults to 'jobs:'. */
+        prefix?: string;
+        /** Milliseconds to wait for Redis. Defaults to 5000. */
+        timeout?: number;
+    }): JobStore;
+
     // ------------------------------------------------------------ Plugins
 
     export type PluginFunction<Options = any> = (app: Application, options: Options) => void | Application;

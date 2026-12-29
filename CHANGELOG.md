@@ -19,6 +19,7 @@
 - `idempotency()` runs a request such as a payment only once, however often it is sent, and `redisIdempotency()` shares that between servers.
 - `cors()` allows the `Idempotency-Key` header by default.
 - Traces, metrics and logs: `app.observe()` sends OpenTelemetry traces with the database queries and `fetch()` calls of each request, serves metrics for Prometheus, and writes logs that name their request. With `req.trace()`, `req.log` and `app.metrics` you add your own.
+- Background jobs: `jobs()` runs work after the answer, later or on a schedule, and tries again when it fails. With `redisJobs()` the jobs outlive a restart, and several servers share them.
 
 ### Changed since 2.0.0-beta.2
 

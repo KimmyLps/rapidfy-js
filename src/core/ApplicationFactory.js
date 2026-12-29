@@ -50,6 +50,11 @@ module.exports = Object.assign(createApplication, {
     // WebSocket
     redisBroker: require('../websocket/redis-broker'),
 
+    // Background jobs
+    jobs: require('../jobs'),
+    memoryJobs: require('../jobs/memory-store'),
+    redisJobs: require('../jobs/redis-store'),
+
     // Login
     auth: require('../auth'),
     memorySessions: () => new MemorySessions(),
