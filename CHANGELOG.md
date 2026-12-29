@@ -28,6 +28,7 @@
 - Route options with `schema`: the request is validated, converted and documented from one definition.
 - Middleware: `static`, `secureHeaders`, `rateLimit`, `compress`, `logger`, `requestId`, `text`, `raw`.
 - Login: `auth()` with JSON Web Tokens and roles, `hashPassword()` and `verifyPassword()`.
+- Refresh tokens and logout: `auth({ sessions })` with `login()`, `refresh()`, `logout()` and `logoutAll()`, and `redisSessions()` to share the sessions between servers. A refresh token that is used twice ends its session.
 - `redisStore()`, so that `rateLimit()` works across processes. A store that fails gives status 503, or no limit with `passOnStoreError`.
 - WebSocket routes: `app.ws()` and `router.ws()` with the middleware, login and validation of normal routes, rooms, and `app.sockets.broadcast()`.
 - Plugins: `app.register()`, `app.extend()`, and `app.onStart()`, which `listen()` waits for.

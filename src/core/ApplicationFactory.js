@@ -6,6 +6,7 @@ const dbManager = require('./DatabaseManager');
 const { Router } = require('./Router');
 const { addRule, setLocale } = require('./Validator');
 const { hashPassword, verifyPassword } = require('../auth/password');
+const MemorySessions = require('../auth/memory-sessions');
 const bodyParsers = require('../middleware/body-parsers');
 
 /**
@@ -38,6 +39,8 @@ module.exports = Object.assign(createApplication, {
 
     // Login
     auth: require('../auth'),
+    memorySessions: () => new MemorySessions(),
+    redisSessions: require('../auth/redis-sessions'),
     hashPassword,
     verifyPassword,
 

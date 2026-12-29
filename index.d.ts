@@ -428,6 +428,46 @@ declare namespace rapidfyJs {
         loadUser?: (claims: Claims, req: Request) => Awaitable<User | null | undefined>;
         /** Defaults to user.roles or user.role. */
         getRoles?: (user: User) => string | string[] | null | undefined;
+        /** Turns on login(), refresh(), logout() and logoutAll(). `true` keeps the sessions in memory. */
+        sessions?: boolean | SessionOptions;
+    }
+    export interface SessionOptions {
+        /** Defaults to memorySessions(). */
+        store?: SessionStore;
+        /** How long a login lasts without a refresh. Defaults to '30d'. */
+        expiresIn?: number | string;
+        /** Seconds in which the previous refresh token still works, for requests at the same time. Defaults to 10. */
+        reuseWindow?: number;
+        /** Look the session up on every request, so that a logout works at once. Defaults to true. */
+        instantLogout?: boolean;
+    }
+    export interface Session {
+        user: string;
+        claims: Claims;
+        /** Raised by every refresh. */
+        count: number;
+        /** Milliseconds, like Date.now(). */
+        refreshedAt: number;
+        expiresAt: number;
+    }
+    export interface SessionStore {
+        create(id: string, session: Session): Awaitable<void>;
+        get(id: string): Awaitable<Session | null | undefined>;
+        /** Must be atomic: replaces the session only if its count is still `count`, and tells whether it did. */
+        replace(id: string, count: number, session: Session): Awaitable<boolean>;
+        delete(id: string): Awaitable<void>;
+        /** Deletes all sessions of a user. */
+        deleteUser(user: string): Awaitable<void>;
+    }
+    export interface Tokens {
+        /** The access token. */
+        token: string;
+        /** Works once: every refresh gives a new one. */
+        refreshToken: string;
+        /** Seconds until the access token expires. */
+        expiresIn: number;
+        /** Seconds until the login ends without a refresh. */
+        refreshExpiresIn: number;
     }
     export interface Auth {
         sign(claims: Claims, options?: { expiresIn?: number | string }): string;
@@ -439,7 +479,19 @@ declare namespace rapidfyJs {
         requireRole(...roles: Array<string | string[]>): Handler;
         /** Closes a WebSocket when the token it was opened with expires; code 4001 by default. */
         closeOnExpiry(socket: Socket, code?: number, reason?: string): void;
+        /** Starts a session. `sub` is the id of the user. */
+        login(claims: Claims & { sub: string | number }): Promise<Tokens>;
+        /** Exchanges a refresh token, or throws an HttpError with status 401. `renewClaims` can update the claims, or end the session by returning nothing. */
+        refresh(refreshToken: string | null | undefined, renewClaims?: (claims: Claims & { sub: string | number }) => Awaitable<Claims | null | undefined>): Promise<Tokens>;
+        /** Ends the session of a refresh token. A wrong token is ignored. */
+        logout(refreshToken: string | null | undefined): Promise<void>;
+        /** Ends all sessions of a user. */
+        logoutAll(userId: string | number): Promise<void>;
     }
+    /** Sessions in the memory of this process. */
+    export function memorySessions(): SessionStore & { readonly size: number };
+    /** Sessions in Redis, with a client of the redis or ioredis package. */
+    export function redisSessions(client: { eval(...args: any[]): any }, options?: { prefix?: string; timeout?: number }): SessionStore;
     export function auth<User = any>(options: AuthOptions<User>): Auth;
     export function hashPassword(password: string): Promise<string>;
     /** Pass undefined as the hash when the user does not exist; the answer is false. */

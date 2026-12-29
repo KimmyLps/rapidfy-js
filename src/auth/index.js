@@ -3,8 +3,10 @@
 const HttpError = require('../core/HttpError');
 const parseDuration = require('../utils/duration');
 const { signToken, readToken } = require('./jwt');
+const createSessions = require('./sessions');
+const unauthorized = require('./unauthorized');
 
-const OPTIONS = ['secret', 'expiresIn', 'issuer', 'audience', 'getToken', 'getRoles', 'loadUser'];
+const OPTIONS = ['secret', 'expiresIn', 'issuer', 'audience', 'getToken', 'getRoles', 'loadUser', 'sessions'];
 
 function toSecrets(secret) {
     const secrets = [].concat(secret === undefined || secret === null ? [] : secret);
@@ -21,10 +23,6 @@ const MAX_TIMER = 2 ** 31 - 1; // About 24 days. Node.js runs a longer timer at 
 
 const defaultRoles = (user) => user.roles || user.role;
 
-function unauthorized(message, isInvalid) {
-    return new HttpError(401, message, { headers: { 'WWW-Authenticate': isInvalid ? 'Bearer error="invalid_token"' : 'Bearer' } });
-}
-
 /**
  * Login with JSON Web Tokens, and access by role.
  * @param {object} options
@@ -37,6 +35,7 @@ function unauthorized(message, isInvalid) {
  * @param {(claims, req) => object} [options.loadUser] - Turns the claims into `req.user`. Without a
  *   result the request gets a 401 answer, e.g. for deleted users.
  * @param {(user) => string|string[]} [options.getRoles] - Default: `user.roles` or `user.role`.
+ * @param {boolean|object} [options.sessions] - Turns on login(), refresh(), logout() and logoutAll(). See sessions.js.
  */
 function auth(options = {}) {
     for (const name of Object.keys(options)) {
@@ -75,8 +74,11 @@ function auth(options = {}) {
         return claims;
     }
 
-    async function login(req, token) {
+    const sessions = createSessions(options.sessions, { secrets, issuer, audience, lifetime, sign });
+
+    async function accept(req, token) {
         const claims = verify(token);
+        await sessions.check(claims);
         const user = loadUser ? await loadUser(claims, req) : claims;
         if (!user) throw unauthorized('Invalid token', true);
         checked.set(req, user);
@@ -89,7 +91,7 @@ function auth(options = {}) {
         if (checked.has(req)) return checked.get(req);
         const token = getToken(req);
         if (!token) throw unauthorized('Login required', false);
-        return login(req, token);
+        return accept(req, token);
     }
 
     async function requireLogin(req, res, next) {
@@ -99,7 +101,7 @@ function auth(options = {}) {
 
     async function optionalLogin(req, res, next) {
         const token = getToken(req);
-        if (token) await login(req, token);
+        if (token) await accept(req, token);
         else {
             req.user = null;
             expiry.set(req, null);
@@ -136,7 +138,8 @@ function auth(options = {}) {
         };
     }
 
-    return { sign, verify, requireLogin, optionalLogin, requireRole, closeOnExpiry };
+    const { login, refresh, logout, logoutAll } = sessions;
+    return { sign, verify, requireLogin, optionalLogin, requireRole, closeOnExpiry, login, refresh, logout, logoutAll };
 }
 
 module.exports = auth;

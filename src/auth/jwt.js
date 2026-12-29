@@ -39,4 +39,4 @@ function readToken(token, secrets) {
     return decode(parts[1]);
 }
 
-module.exports = { signToken, readToken };
+module.exports = { signToken, readToken, signature, isEqual };
