@@ -71,7 +71,7 @@ function idempotency(options = {}) {
     /** Runs the rest of the request while holding its key. */
     async function runOnce(req, res, next, id, entry) {
         const { token } = entry;
-        const report = (what, err) => console.error(`[RapidfyJS] ${req.method} ${req.url}: could not ${what} its idempotency key:`, err);
+        const report = (what, err) => console.error('[RapidfyJS] %s %s: could not %s its idempotency key:', req.method, req.url, what, err);
         const giveUpAt = Date.now() + keepMs;
         let isSettled = false;
         let retrySave = null;

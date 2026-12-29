@@ -11,7 +11,8 @@ function resolveStatus(err) {
 /** Prints errors that are the server's fault. */
 function logError(req, thrown, settings) {
     if (resolveStatus(thrown) >= 500 && settings.logErrors !== false) {
-        console.error(`[RapidfyJS] ${req.method} ${req.url} failed:`, thrown);
+        // The address is no part of the format: a "%s" in it would swallow the error.
+        console.error('[RapidfyJS] %s %s failed:', req.method, req.url, thrown);
     }
 }
 

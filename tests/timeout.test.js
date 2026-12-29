@@ -111,7 +111,7 @@ describe('time limit', () => {
         expect((await json('/bug')).body).toBe('The server took too long to answer');
         await sleep(80);
         expect(onError).toHaveBeenCalledTimes(2);
-        expect(log.mock.calls.map(([, err]) => err.message)).toEqual(['a bug']);
+        expect(log.mock.calls.map((args) => args.at(-1).message)).toEqual(['a bug']);
     });
 
     test('an error handler that hangs is replaced by the standard answer', async () => {
@@ -120,6 +120,15 @@ describe('time limit', () => {
         app.get('/', () => { throw new Error('a bug'); });
         const { json } = await start(app);
         expect((await json('/')).body.message).toBe('The server took too long to answer');
+    });
+
+    test('an address with format characters cannot garble the log', async () => {
+        const app = rapidfyJs();
+        app.get('/', () => { throw new Error('a bug'); });
+        const { fetch: get } = await start(app);
+        await get('/?a=%s%d%o');
+        const line = require('util').format(...log.mock.calls[0]);
+        expect(line).toContain('GET /?a=%s%d%o failed: Error: a bug\n    at ');
     });
 
     test('mistakes are reported at start-up', () => {
@@ -178,7 +187,7 @@ describe('req.signal', () => {
         const { port } = await start(app);
         await leave(port, '/', running.promise);
         await sleep(30);
-        expect(log.mock.calls.map(([, err]) => err.message)).toEqual(['a bug']);
+        expect(log.mock.calls.map((args) => args.at(-1).message)).toEqual(['a bug']);
     });
 
     test('stays quiet after a complete answer', async () => {
