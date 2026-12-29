@@ -43,7 +43,8 @@ function handleError(req, res, thrown, settings = {}) {
     if (err.headers) {
         for (const [name, value] of Object.entries(err.headers)) res.setHeader(name, value);
     }
-    if (!req.complete) {
+    const hasBody = req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length']) > 0;
+    if (hasBody && !req.complete) {
         // The request body was not read to the end, so the connection cannot be reused.
         res.setHeader('Connection', 'close');
         req.resume();

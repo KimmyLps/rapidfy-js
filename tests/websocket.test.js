@@ -442,3 +442,51 @@ describe('servers', () => {
         await new Promise((resolve) => { server.close(resolve); });
     });
 });
+
+test('a room has one name, as a number or as text', async () => {
+    const app = create();
+    app.ws('/:id', { schema: { params: { id: 'integer' } } }, (socket, req) => {
+        socket.join(req.valid.params.id);
+        socket.onMessage(() => socket.leave(req.params.id));
+    });
+    const client = await connect(await start(app), '/5');
+    expect([app.sockets.broadcast('5', 'a'), app.sockets.broadcast(5, 'b'), app.sockets.in('5').length]).toEqual([1, 1, 1]);
+    expect([await client.next(), await client.next()]).toEqual(['a', 'b']);
+    client.send('leave');
+    while (app.sockets.in(5).length > 0) await new Promise((resolve) => setTimeout(resolve, 5));
+});
+
+describe('closeOnExpiry', () => {
+    const secret = 'a'.repeat(32);
+    /** Connects with a new token to a route that closes on expiry. */
+    async function open(options, guard = 'requireLogin') {
+        const app = create();
+        const auth = rapidfyJs.auth({ secret, ...options });
+        app.ws('/', (req, res, next) => (guard ? auth[guard](req, res, next) : next()), (socket) => {
+            auth.closeOnExpiry(socket);
+            socket.send('ready');
+        });
+        const server = await start(app);
+        return connect(server, '/', guard === 'requireLogin' ? { headers: { authorization: `Bearer ${auth.sign({ sub: 1 })}` } } : {});
+    }
+    const isOpenLater = async (client) => {
+        await client.next();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return client.readyState === WebSocket.OPEN;
+    };
+
+    test('closes when the token ends, whatever loadUser returns', async () => {
+        const client = await open({ expiresIn: 2, loadUser: () => ({ id: 1 }) });
+        expect(await isOpenLater(client)).toBe(true);
+        expect(await client.closed).toEqual([4001, 'Token expired']);
+    });
+
+    test('a token that lasts longer than a timer can does not close at once', async () => {
+        expect(await isOpenLater(await open({ expiresIn: '60d' }))).toBe(true);
+    });
+
+    test('visitors of optionalLogin stay; a route without login is a mistake', async () => {
+        expect(await isOpenLater(await open({}, 'optionalLogin'))).toBe(true);
+        expect((await (await open({}, null)).closed)[0]).toBe(1011);
+    });
+});

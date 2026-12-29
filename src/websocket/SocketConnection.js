@@ -1,6 +1,6 @@
 'use strict';
 
-const { encode } = require('./SocketHub');
+const { encode, toRoom } = require('./SocketHub');
 const { parseJson } = require('../middleware/body-parsers');
 
 const POLICY_VIOLATION = 1008;
@@ -109,14 +109,16 @@ class SocketConnection {
         return this;
     }
 
-    join(room) {
+    join(name) {
         if (this.closed) return this;
+        const room = toRoom(name);
         this.rooms.add(room);
         this._hub._join(room, this);
         return this;
     }
 
-    leave(room) {
+    leave(name) {
+        const room = toRoom(name);
         this.rooms.delete(room);
         this._hub._leave(room, this);
         return this;
