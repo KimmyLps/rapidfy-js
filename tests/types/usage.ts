@@ -48,6 +48,19 @@ import IORedis = require('ioredis');
 app.use(rapidfyJs.rateLimit({ store: rapidfyJs.redisStore(createClient()), passOnStoreError: true }));
 app.use(rapidfyJs.rateLimit({ store: rapidfyJs.redisStore(new IORedis.Redis(), { prefix: 'a:', timeout: 500 }) }));
 
+
+const sessions = rapidfyJs.auth({ secret: 'a', sessions: { store: rapidfyJs.redisSessions(createClient(), { prefix: 'a:' }), expiresIn: '7d', reuseWindow: 5, instantLogout: false } });
+rapidfyJs.auth({ secret: 'a', sessions: { store: rapidfyJs.redisSessions(new IORedis.Redis()) } });
+rapidfyJs.auth({ secret: 'a', sessions: { store: rapidfyJs.memorySessions() } });
+app.post('/login', async (req, res) => {
+    const { token: access, refreshToken, refreshExpiresIn } = await sessions.login({ sub: 1, roles: ['admin'] });
+    res.cookie('refresh', refreshToken, { maxAge: refreshExpiresIn }).json({ access: access.trim() });
+});
+app.post('/refresh', async (req, res) => res.json(await sessions.refresh(req.cookies.refresh, async ({ sub }) => (sub === 1 ? { roles: [] } : null))));
+sessions.logout(undefined).then(() => sessions.logoutAll(1));
+// @ts-expect-error The user is missing.
+sessions.login({ roles: [] });
+
 app.ws('/chat/:room', (socket, req) => {
     const room: string = req.params.room;
     // @ts-expect-error The path has no such parameter.

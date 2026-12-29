@@ -264,3 +264,97 @@ test('without Redis the application does not start', async () => {
     await assert.rejects(app.ready(), /could not connect to Redis: The client is closed/);
     await app.close();
 });
+
+for (const [driver, open] of Object.entries(REDIS)) describe(`sessions with ${driver}`, () => {
+    const secret = 's'.repeat(32);
+    let first;
+    let second;
+    before(async () => {
+        [first, second] = [await open(), await open()];
+        await first.admin('FLUSHDB');
+    });
+    after(() => Promise.all([first.close(), second.close()]));
+
+    const create = ({ client }, options, expiresIn = '15m') => rapidfyJs.auth({ secret, expiresIn, sessions: { store: rapidfyJs.redisSessions(client), ...options } });
+    const isRefused = { status: 401, message: 'Invalid refresh token' };
+
+    test('a login on one server can be refreshed and ended on another', async () => {
+        const [a, b] = [create(first), create(second)];
+        const app = rapidfyJs({ logErrors: false });
+        app.get('/', b.requireLogin, (req, res) => res.json(req.user.name));
+        try {
+            const { json } = await start(app);
+            const get = ({ token }) => json('/', { headers: { authorization: `Bearer ${token}` } });
+            const tokens = await a.login({ sub: 7, name: 'สมชาย' });
+            const renewed = await b.refresh(tokens.refreshToken);
+            assert.equal((await get(renewed)).body, 'สมชาย');
+            await a.logout(renewed.refreshToken);
+            assert.equal((await get(renewed)).status, 401);
+            await assert.rejects(b.refresh(renewed.refreshToken), isRefused);
+        } finally {
+            await stopAll();
+        }
+    });
+
+    test('of many refreshes at once on two servers exactly one counts', async () => {
+        const servers = [create(first), create(second)];
+        const { refreshToken } = await servers[0].login({ sub: 7 });
+        const results = await Promise.all(Array.from({ length: 20 }, (_, i) => servers[i % 2].refresh(refreshToken)));
+        assert.equal(new Set(results.map((tokens) => tokens.refreshToken)).size, 1);
+        assert.equal(results[0].refreshToken.split('.')[1], '2');
+    });
+
+    test('a used refresh token ends the session', async () => {
+        const auth = create(first, { reuseWindow: 0 });
+        const { refreshToken } = await auth.login({ sub: 7 });
+        const next = await auth.refresh(refreshToken);
+        await assert.rejects(auth.refresh(refreshToken), isRefused);
+        await assert.rejects(auth.refresh(next.refreshToken), isRefused);
+    });
+
+    test('logoutAll ends all sessions of a user, also those that were refreshed', async () => {
+        const auth = create(first);
+        const mine = await Promise.all([1, 2, 3].map(() => auth.login({ sub: 'kim' })));
+        mine[0] = await auth.refresh(mine[0].refreshToken);
+        const other = await auth.login({ sub: 'ann' });
+        await auth.logoutAll('kim');
+        for (const { refreshToken } of mine) await assert.rejects(auth.refresh(refreshToken), isRefused);
+        await auth.refresh(other.refreshToken);
+        assert.equal(await first.admin('EXISTS', 'session:user:kim'), 0);
+        await auth.logoutAll('nobody');
+    });
+
+    test('logoutAll during a login leaves no session that the next logoutAll cannot find', async () => {
+        const other = rapidfyJs.redisSessions(second.client);
+        let isFirst = true;
+        const client = {
+            call: first.client.call && (() => {}),
+            async eval(...args) {
+                const result = await first.client.eval(...args);
+                if (isFirst) await other.deleteUser('9');
+                isFirst = false;
+                return result;
+            },
+        };
+        const session = { user: '9', claims: { sub: 9 }, count: 1, refreshedAt: Date.now(), expiresAt: Date.now() + 60000 };
+        await rapidfyJs.redisSessions(client).create('race', session);
+        await other.deleteUser('9');
+        assert.equal(await other.get('race'), undefined);
+    });
+
+    test('nothing stays behind when a login ends by itself', async () => {
+        await first.admin('FLUSHDB');
+        const auth = create(first, { expiresIn: 2 }, 1);
+        const { refreshToken } = await auth.login({ sub: 7 });
+        assert.equal(await first.admin('DBSIZE'), 2);
+        await sleep(2100);
+        await assert.rejects(auth.refresh(refreshToken), isRefused);
+        assert.equal(await first.admin('DBSIZE'), 0);
+    });
+
+    test('a connection that is gone gives 503 in time', async () => {
+        const client = { call: first.client.call && (() => {}), eval: () => new Promise(() => {}) };
+        const auth = rapidfyJs.auth({ secret, sessions: { store: rapidfyJs.redisSessions(client, { timeout: 50 }) } });
+        await assert.rejects(auth.login({ sub: 7 }), { status: 503 });
+    });
+});
