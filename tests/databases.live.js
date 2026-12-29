@@ -445,7 +445,8 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`sessions with ${dr
         assert.equal(await first.admin('DBSIZE'), 2);
         await sleep(2100);
         await assert.rejects(auth.refresh(refreshToken), isRefused);
-        assert.equal(await first.admin('DBSIZE'), 0);
+        // Not DBSIZE: it also counts keys that have ended but that Redis has not cleaned up yet.
+        assert.deepEqual(await first.admin('KEYS', '*'), []);
     });
 
     test('a connection that is gone gives 503 in time', async () => {
