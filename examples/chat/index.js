@@ -5,6 +5,15 @@ const rapidfyJs = require('../..');
 
 const app = rapidfyJs();
 
+// Start it twice with REDIS_URL=redis://localhost and different PORTs: both servers share the rooms.
+if (process.env.REDIS_URL) {
+    const redis = require('redis').createClient({ url: process.env.REDIS_URL });
+    redis.on('error', (err) => console.error('Redis:', err.message));
+    app.onStart(() => redis.connect());
+    app.sockets.use(rapidfyJs.redisBroker(redis));
+    app.onClose(() => redis.close());
+}
+
 /** A plugin: counts what happens and shows it at the path you choose. */
 const stats = {
     name: 'stats',
@@ -26,7 +35,8 @@ app.ws('/chat/:room', {
     schema: { params: { room: 'required|string|max:50' }, query: { name: 'required|string|max:30' } },
 }, (socket, req) => {
     const { params: { room }, query: { name } } = req.valid;
-    const announce = (text) => app.sockets.broadcast(room, { text, people: app.sockets.in(room).length });
+    // Each server only knows its own people, so with several of them the number is left out.
+    const announce = (text) => app.sockets.broadcast(room, { text, people: process.env.REDIS_URL ? undefined : app.sockets.in(room).length });
 
     socket.join(room);
     announce(`${name} joined`);

@@ -165,6 +165,115 @@ describe('rooms', () => {
     });
 });
 
+describe('several processes', () => {
+    /** Delivers to everyone who listens, the sender included, like Redis does. */
+    function createBus() {
+        const listeners = new Set();
+        const published = [];
+        return {
+            listeners,
+            published,
+            async publish(message) {
+                published.push(message);
+                for (const [onMessage] of listeners) setImmediate(onMessage, message);
+            },
+            async subscribe(...callbacks) {
+                listeners.add(callbacks);
+                return () => listeners.delete(callbacks);
+            },
+        };
+    }
+
+    function createRooms(broker, options) {
+        const app = create(options);
+        app.sockets.use(broker);
+        app.ws('/:room', (socket, req) => {
+            socket.join(req.params.room);
+            socket.onMessage((data) => socket.send(`sent to ${socket.broadcast(req.params.room, data)}`));
+        });
+        return app;
+    }
+
+    test('a broadcast reaches the room everywhere, once, but not the sender', async () => {
+        const bus = createBus();
+        const apps = [createRooms(bus), createRooms(bus)];
+        const [one, two] = await Promise.all(apps.map(start));
+        const [sender, near, far, other] = await Promise.all([connect(one, '/7'), connect(one, '/7'), connect(two, '/7'), connect(two, '/8')]);
+
+        sender.send('สวัสดี\nทุกคน');
+        expect(await Promise.all([near.next(), far.next(), sender.next()])).toEqual(['สวัสดี\nทุกคน', 'สวัสดี\nทุกคน', 'sent to 1']);
+        sender.send(Buffer.from([0, 10, 255]));
+        expect(await Promise.all([near.next(), far.next()])).toEqual([Buffer.from([0, 10, 255]), Buffer.from([0, 10, 255])]);
+
+        const bytes = new Uint8Array([9, 1, 2, 9]).subarray(1, 3);
+        expect(apps[0].sockets.broadcast(7, bytes)).toBe(2);
+        bytes.fill(0);
+        expect(await far.next()).toEqual(Buffer.from([1, 2]));
+
+        // Had anything been sent twice or to the wrong room, it would arrive before these.
+        await near.next();
+        apps[1].sockets.broadcast(7, { last: true });
+        apps[1].sockets.broadcast(8, 'other');
+        expect(await Promise.all([near.next(), far.next(), other.next()])).toEqual(['{"last":true}', '{"last":true}', 'other']);
+        expect(await sender.next()).toBe('sent to 1');
+    });
+
+    test('a failing broker is reported once, and clients of the same process still get messages', async () => {
+        const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const bus = createBus();
+        const app = createRooms(bus, { logErrors: true });
+        const client = await connect(await start(app), '/1');
+        const { publish } = bus;
+        for (const broken of [async () => { throw new Error('down'); }, () => { throw new Error('down'); }]) {
+            bus.publish = broken;
+            expect(app.sockets.broadcast(1, 'a')).toBe(1);
+            expect(await client.next()).toBe('a');
+        }
+        expect(log).toHaveBeenCalledTimes(1);
+
+        bus.publish = publish;
+        app.sockets.broadcast(1, 'b');
+        await client.next();
+        await new Promise(setImmediate);
+        const [[onMessage, onError]] = bus.listeners;
+        onError(new Error('down again'));
+        expect(log).toHaveBeenCalledTimes(2);
+        for (const text of ['', 'hello', 'null\n', '{}\n', '{"room":1}\n']) onMessage(Buffer.from(text));
+        app.sockets.broadcast(1, 'still here');
+        expect(await client.next()).toBe('still here');
+    });
+
+    test('closing sends the last messages, then stops listening, and the application can start again', async () => {
+        const bus = createBus();
+        const { publish } = bus;
+        let arrived = 0;
+        bus.publish = async (message) => {
+            await new Promise((resolve) => { setTimeout(resolve, 50); });
+            await publish(message);
+            arrived++;
+        };
+        const app = createRooms(bus);
+        app.ws('/bye/:room', (socket) => { socket.onClose(() => app.sockets.broadcast('news', 'left')); });
+        await connect(await start(app), '/bye/1');
+        await app.close();
+        expect([arrived, bus.listeners.size]).toEqual([1, 0]);
+        await start(app);
+        expect(bus.listeners.size).toBe(1);
+    });
+
+    test('mistakes are reported', async () => {
+        const app = createRooms(createBus());
+        expect(() => app.sockets.use(createBus())).toThrow('already called');
+        expect(() => app.sockets.broadcast(undefined, 'a')).toThrow('name of a room');
+        const plain = create();
+        expect(() => plain.sockets.use({ publish() {} })).toThrow('needs a broker');
+        await start(plain);
+        expect(() => plain.sockets.use(createBus())).toThrow('too late');
+        expect(() => rapidfyJs.redisBroker({})).toThrow('redis or ioredis');
+        expect(() => rapidfyJs.redisBroker({ publish() {}, duplicate() {} }, { channel: '' })).toThrow('channel');
+    });
+});
+
 describe('opening a connection', () => {
     test('middleware of the application, the router and the route can refuse', async () => {
         const app = create();

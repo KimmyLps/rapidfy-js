@@ -176,7 +176,7 @@ declare namespace rapidfyJs {
         onClose(callback: (code: number, reason: string) => unknown): this;
         join(room: string | number): this;
         leave(room: string | number): this;
-        /** Sends to everyone else in the room and returns how many that were. */
+        /** Sends to everyone else in the room and returns how many of them are connected to this process. */
         broadcast(room: string | number, data: SocketData): number;
         /** 1000, or a code of your own from 4000 to 4999. */
         close(code?: number, reason?: string): void;
@@ -184,10 +184,31 @@ declare namespace rapidfyJs {
     }
 
     export interface Sockets extends Iterable<Socket> {
+        /** Open connections of this process. */
         readonly size: number;
+        /** Connections of this process in a room. */
         in(room: string | number): Socket[];
+        /** Sends to everyone in the room and returns how many of them are connected to this process. */
         broadcast(room: string | number, data: SocketData, options?: { except?: Socket }): number;
+        /** Lets broadcasts reach other processes too. Call it once, before the application starts. */
+        use(broker: SocketBroker): this;
     }
+
+    /** Carries messages between the processes of an application. */
+    export interface SocketBroker {
+        /** Sends a message to every process. */
+        publish(message: Buffer): unknown;
+        /** Calls onMessage for every message, own ones included or not. Returns a function that stops it. */
+        subscribe(onMessage: (message: Uint8Array) => void, onError: (err: unknown) => void): Awaitable<void | (() => unknown)>;
+    }
+
+    /** For app.sockets.use(). Takes a connected client of the `redis` or `ioredis` package and opens a second connection. */
+    export function redisBroker(client: { publish(...args: any[]): any; duplicate(...args: any[]): any }, options?: {
+        /** Applications that share a Redis server need different ones. Defaults to 'rapidfy:sockets'. */
+        channel?: string;
+        /** Milliseconds to wait for Redis when the application starts. Defaults to 5000. */
+        timeout?: number;
+    }): SocketBroker;
 
     export interface SocketOptions {
         /** Checked before the connection opens; the clean values are in req.valid. */

@@ -37,6 +37,9 @@ module.exports = Object.assign(createApplication, {
     redisStore: require('../middleware/redis-store'),
     compress: require('../middleware/compress'),
 
+    // WebSocket
+    redisBroker: require('../websocket/redis-broker'),
+
     // Login
     auth: require('../auth'),
     memorySessions: () => new MemorySessions(),

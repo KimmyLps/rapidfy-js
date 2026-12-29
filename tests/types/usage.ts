@@ -74,6 +74,11 @@ app.ws('/c', { heartbeat: 0 }, (socket) => { socket.send(Buffer.from('a')); });
 app.ws('/d', { jsn: true }, () => {});
 for (const socket of app.sockets) socket.terminate();
 const reached: number = app.sockets.broadcast('news', [1], { except: app.sockets.in('news')[0] });
+app.sockets.use(rapidfyJs.redisBroker(createClient())).broadcast('news', 1);
+rapidfyJs().sockets.use(rapidfyJs.redisBroker(new IORedis.Redis(), { channel: 'shop', timeout: 500 }));
+rapidfyJs().sockets.use({ publish: (message) => message.byteLength, subscribe: (onMessage) => { onMessage(new Uint8Array(1)); } });
+// @ts-expect-error A broker needs both methods.
+rapidfyJs().sockets.use({ publish() {} });
 require('http').createServer(app.handleRequest).on('upgrade', app.handleUpgrade);
 
 const mailer: rapidfyJs.Plugin<{ from: string }> = {
