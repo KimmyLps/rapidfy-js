@@ -11,6 +11,10 @@
 - Rooms with a number and with the same number as text are one room.
 - An error answer to a request without a body no longer closes the connection.
 
+### Changed since 2.0.0-beta.3
+
+- Validating long lists takes about half the time.
+
 ### Added since 2.0.0-beta.2
 
 - TypeScript works out the type of `req.valid` from the rules of a route's `schema`, also for WebSocket routes and `req.validate()`. `Infer` and `InferSchema` give those types a name. This needs TypeScript 5.3 or newer.
