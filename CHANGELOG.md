@@ -32,6 +32,7 @@
 - `redisStore()`, so that `rateLimit()` works across processes. A store that fails gives status 503, or no limit with `passOnStoreError`.
 - WebSocket routes: `app.ws()` and `router.ws()` with the middleware, login and validation of normal routes, rooms, and `app.sockets.broadcast()`.
 - `app.sockets.use(redisBroker(client))`, so that broadcasts to a room reach the clients of every process and server, and `app.sockets.count(room)` and `app.sockets.onCount()` count all of them.
+- Traces, metrics and logs: `app.observe()` sends OpenTelemetry traces with the database queries and `fetch()` calls of each request, serves metrics for Prometheus, and writes logs that name their request. With `req.trace()`, `req.log` and `app.metrics` you add your own.
 - Plugins: `app.register()`, `app.extend()`, and `app.onStart()`, which `listen()` waits for.
 - Routing: nested routers, `group()`, `route()`, wildcards, optional and constrained parameters, automatic `HEAD`, `OPTIONS` and 405 answers.
 - Error middleware, `app.onError()`, `app.onNotFound()` and `HttpError`.

@@ -20,7 +20,9 @@ function handleError(req, res, thrown, settings = {}) {
     const err = thrown !== null && typeof thrown === 'object' ? thrown : new Error(String(thrown));
     const status = resolveStatus(err);
 
-    if (status >= 500 && settings.logErrors !== false) {
+    const observation = req._observation;
+    if (observation && observation.error === undefined) observation.error = thrown;
+    if (status >= 500 && settings.logErrors !== false && !(observation && observation.logError(thrown))) {
         console.error(`[RapidfyJS] ${req.method} ${req.url} failed:`, thrown);
     }
 

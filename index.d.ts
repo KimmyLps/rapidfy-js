@@ -100,6 +100,12 @@ declare namespace rapidfyJs {
         protocol: 'http' | 'https';
         readonly secure: boolean;
         id?: string;
+        /** Log lines of this request. Needs app.observe(). */
+        log: Log;
+        /** Times a step of this request. Needs app.observe(). */
+        trace: Trace;
+        /** Finds this request in traces and logs. Needs app.observe(). */
+        readonly traceId: string;
         /** Room for your own middleware, e.g. req.user. */
         [key: string]: any;
 
@@ -233,6 +239,82 @@ declare namespace rapidfyJs {
 
     export type SocketHandler<Params = any> = (socket: Socket, req: Request<Params>) => unknown;
 
+    // ------------------------------------------------------------ Traces, metrics and logs
+
+    export interface Log {
+        debug(message: string | Error, fields?: LogFields): void;
+        info(message: string | Error, fields?: LogFields): void;
+        warn(message: string | Error, fields?: LogFields): void;
+        error(message: string | Error, fields?: LogFields): void;
+    }
+    /** Details of a log line, or an error. */
+    export type LogFields = object | Error;
+
+    export type SpanValue = string | number | boolean | Array<string | number | boolean> | null | undefined;
+    /** A timed step of a trace. */
+    export interface Span {
+        readonly traceId: string;
+        readonly spanId: string;
+        /** Header for a request to another service. fetch() sends it by itself. */
+        readonly traceparent: string;
+        set(name: string, value: SpanValue): this;
+        set(attributes: Record<string, SpanValue>): this;
+        /** Marks the step as failed, for errors that you handle yourself. */
+        fail(err: unknown): this;
+    }
+    export interface Trace {
+        /** Runs a function as a step of the trace and returns its result. */
+        <T>(name: string, fn: (span: Span) => T): T;
+        <T>(name: string, attributes: Record<string, SpanValue>, fn: (span: Span) => T): T;
+    }
+
+    export type Labels = Record<string, string | number | boolean | null | undefined>;
+    /** Only goes up. */
+    export interface Counter { add(value?: number, labels?: Labels): void }
+    /** Goes up and down. */
+    export interface Gauge { add(value?: number, labels?: Labels): void; set(value: number, labels?: Labels): void }
+    /** Shows how values are distributed. */
+    export interface Histogram { record(value: number, labels?: Labels): void }
+    export interface Metrics {
+        /** Creates a metric, or returns the one that has this name already. */
+        counter(name: string, options?: { help?: string }): Counter;
+        gauge(name: string, options?: { help?: string }): Gauge;
+        /** The default buckets suit durations in seconds. */
+        histogram(name: string, options?: { help?: string; buckets?: number[] }): Histogram;
+        /** Runs whenever the metrics are read, e.g. to set a gauge. */
+        onCollect(callback: () => unknown): this;
+        /** All metrics in the text format of Prometheus. */
+        text(): Promise<string>;
+    }
+
+    export interface ObserveOptions {
+        /** Name of this application. Defaults to OTEL_SERVICE_NAME. */
+        service?: string;
+        /** `false` turns off traces, also when the environment has an endpoint. */
+        traces?: boolean | {
+            /** An OpenTelemetry collector, e.g. 'http://localhost:4318'. Defaults to OTEL_EXPORTER_OTLP_ENDPOINT. */
+            endpoint?: string;
+            headers?: Record<string, string>;
+            /** Part of the traces to send, from 0 to 1. Defaults to 1. */
+            sampleRate?: number;
+            /** Continue the trace of the caller. Defaults to true. */
+            trustHeader?: boolean;
+        };
+        /** Serves the metrics for Prometheus, at /metrics by default. */
+        metrics?: boolean | { path?: string; guard?: Handler | Handler[] };
+        logs?: boolean | {
+            /** Defaults to 'info'. */
+            level?: 'debug' | 'info' | 'warn' | 'error' | 'silent';
+            /** Defaults to 'text' in a terminal and 'json' elsewhere. */
+            format?: 'json' | 'text';
+            stream?: { write(line: string): unknown; isTTY?: boolean };
+            /** Log a line for every request. Defaults to true. */
+            requests?: boolean;
+        };
+        /** Requests to leave out of traces and the log, e.g. health checks. */
+        skip?: (req: Request) => boolean;
+    }
+
     // ------------------------------------------------------------ Plugins
 
     export type PluginFunction<Options = any> = (app: Application, options: Options) => void | Application;
@@ -339,6 +421,14 @@ declare namespace rapidfyJs {
         onError(handler: (err: any, req: Request, res: Response) => unknown): this;
         onNotFound(handler: Handler): this;
         docs(options?: DocsOptions): this;
+        /** Turns on traces, metrics and logs. */
+        observe(options?: ObserveOptions): this;
+        /** Knows the running request by itself. Needs observe(). */
+        readonly log: Log;
+        /** Times a step of the running request, or of work outside of requests. Needs observe(). */
+        readonly trace: Trace;
+        /** Your own metrics. Needs observe(). */
+        readonly metrics: Metrics;
         routes(): Array<{ method: string; path: string | RegExp; options: RouteOptions }>;
     }
 

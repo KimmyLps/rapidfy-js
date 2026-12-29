@@ -9,6 +9,7 @@ const Response = require('./Response');
 const { RouterClass, changes, createLayers, flattenRoutes } = require('./Router');
 const { splitPath, readParams, matchPrefix } = require('./path-pattern');
 const createDocs = require('../docs');
+const observe = require('../observability');
 const { SocketHub } = require('../websocket/SocketHub');
 const { isWebSocketRequest, replayWithoutUpgrade } = require('../websocket/upgrade');
 const { installPlugin, extendApplication } = require('./plugins');
@@ -67,6 +68,7 @@ class Application extends RouterClass {
         this._starting = null;
         this._closing = null;
         this._compiled = null;
+        this._observer = null;
         this._plugins = new Set();
 
         const { settings } = this;
@@ -151,6 +153,16 @@ class Application extends RouterClass {
      */
     docs(options = {}) {
         createDocs(this, options);
+        return this;
+    }
+
+    /**
+     * Turns on traces, metrics and logs for every request.
+     * @param {object} [options] - { service, traces, metrics, logs, skip }. See the README, "Traces, metrics and logs".
+     */
+    observe(options = {}) {
+        if (this._observer) throw new Error('observe() can only be called once');
+        this._observer = observe(this, options);
         return this;
     }
 
@@ -339,6 +351,7 @@ class Application extends RouterClass {
             const fail = () => { throw err; };
             pipeline = [...compiled.before, { fn: fail }, ...compiled.after];
         }
+        if (this._observer) this._observer.begin(req, res);
         this._run(req, res, pipeline, segments);
     }
 
@@ -400,11 +413,14 @@ class Application extends RouterClass {
 
     _run(req, res, pipeline, segments) {
         const app = this;
+        const observation = req._observation;
+        const call = observation ? (fn) => observation.run(fn) : (fn) => fn();
 
         async function finish(err) {
+            if (observation && observation.error === undefined) observation.error = err;
             if (app._errorHandler && !res.headersSent && !res.writableEnded) {
                 try {
-                    await app._errorHandler(err, req, res);
+                    await call(() => app._errorHandler(err, req, res));
                     return;
                 } catch (nested) {
                     handleError(req, res, nested, app.settings);
@@ -438,11 +454,12 @@ class Application extends RouterClass {
                         // Without a further match the remaining layers can only be error handlers.
                         return run(layer.route ? target : pipeline.length, false);
                     }
+                    if (err && observation && observation.error === undefined) observation.error = err;
                     return err ? run(i + 1, true, err) : run(i + 1, false);
                 };
 
                 try {
-                    await (failed ? layer.fn(error, req, res, next) : layer.fn(req, res, next));
+                    await call(() => (failed ? layer.fn(error, req, res, next) : layer.fn(req, res, next)));
                 } catch (err) {
                     if (called) {
                         // The rest of the pipeline is already running, so only a final answer is possible.
