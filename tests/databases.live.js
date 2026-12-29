@@ -6,8 +6,8 @@
  * It uses Node's test runner, because the MongoDB driver cannot connect from inside Jest.
  */
 const assert = require('node:assert/strict');
+const { after, afterEach, before, describe, test } = require('node:test');
 const http = require('node:http');
-const { after, before, describe, test } = require('node:test');
 const { setTimeout: sleep } = require('node:timers/promises');
 const IORedis = require('ioredis');
 const { createClient } = require('redis');
@@ -455,6 +455,192 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`sessions with ${dr
     });
 });
 
+for (const [driver, open] of Object.entries(REDIS)) describe(`jobs with ${driver}`, () => {
+    let redis;
+    const opened = [];
+    before(async () => {
+        redis = [await open(), await open()];
+        await redis[0].admin('FLUSHDB');
+    });
+    after(() => Promise.all(redis.map(({ close }) => close())));
+    afterEach(() => Promise.all(opened.splice(0).map((jobs) => jobs.stop({ timeout: 0 }))));
+
+    const create = ({ client }, options) => {
+        const jobs = rapidfyJs.jobs({ store: rapidfyJs.redisJobs(client), onError: () => {}, ...options });
+        opened.push(jobs);
+        return jobs;
+    };
+    const until = async (check) => {
+        for (let i = 0; !await check(); i++) {
+            assert.ok(i < 300, 'It never happened');
+            await sleep(10);
+        }
+    };
+    const isEmpty = (type) => async () => Object.values(await type.counts()).every((count) => count === 0);
+
+    test('two servers share the jobs, and nothing stays behind', async () => {
+        const seen = [];
+        const types = redis.map((server, i) => {
+            const jobs = create(server);
+            return [jobs, jobs.define('mail', { concurrency: 4 }, async (data) => { seen.push([data.text, i]); await sleep(2); })];
+        });
+        await Promise.all(types.map(([jobs]) => jobs.start()));
+        await Promise.all(Array.from({ length: 200 }, (_, n) => types[n % 2][1].add({ text: `ส่ง 🎉 ${n}` })));
+        await until(isEmpty(types[0][1]));
+        assert.deepEqual(seen.map(([text]) => text).sort(), Array.from({ length: 200 }, (_, n) => `ส่ง 🎉 ${n}`).sort());
+        assert.equal(new Set(seen.map(([, server]) => server)).size, 2);
+        assert.deepEqual(await redis[0].admin('KEYS', '*'), []);
+    });
+
+    test('a job added elsewhere starts at once, and a later one on time', async () => {
+        const worker = create(redis[0]);
+        worker._poll = 60000;
+        const seen = [];
+        worker.define('alert', (data) => { seen.push([data, Date.now()]); });
+        await worker.start();
+        await sleep(20);
+        const alert = create(redis[1]).define('alert', () => {});
+        const added = Date.now();
+        await alert.add('later', { at: new Date(added + 200) });
+        await alert.add('now');
+        await until(() => seen.length === 2);
+        assert.deepEqual(seen.map(([data]) => data), ['now', 'later']);
+        assert.ok(seen[0][1] - added < 150, `${seen[0][1] - added} ms`);
+        assert.ok(seen[1][1] - added >= 195 && seen[1][1] - added < 400, `${seen[1][1] - added} ms`);
+    });
+
+    test('failed jobs run again, are kept, and can be repeated and removed', async () => {
+        const jobs = create(redis[0]);
+        const attempts = [];
+        let isBroken = true;
+        const type = jobs.define('broken', { attempts: 2, backoff: () => 0.01 }, (data, { attempt }) => {
+            attempts.push(attempt);
+            if (isBroken) throw new Error('ไม่มีกระดาษ');
+        });
+        await jobs.start();
+        await type.add([], { id: 1 });
+        assert.equal((await type.add([], { id: 1 })).added, false);
+        await type.add({ a: null }, { id: 2 });
+        await until(async () => (await type.counts()).failed === 2);
+        const failed = await type.failed();
+        assert.deepEqual(failed.map(({ id, data, attempt, error }) => [id, data, attempt, error.message]).sort(), [['1', [], 2, 'ไม่มีกระดาษ'], ['2', { a: null }, 2, 'ไม่มีกระดาษ']]);
+        assert.ok(Math.abs(failed[0].failedAt - Date.now()) < 5000);
+        isBroken = false;
+        assert.equal(await type.retry(1), true);
+        assert.equal((await type.add([], { id: 2 })).added, true); // Replaces the failed one.
+        await until(isEmpty(type));
+        assert.deepEqual(attempts.slice(-2), [1, 1]);
+        assert.deepEqual([await type.retry(1), await type.remove(2)], [false, false]);
+        assert.deepEqual(await redis[0].admin('KEYS', '*'), []);
+    });
+
+    test('only the latest failed jobs are kept', async () => {
+        const store = rapidfyJs.redisJobs(redis[0].client, { prefix: 'keep:' });
+        for (const id of ['a', 'b', 'c']) {
+            await store.add('x', id, '{}', 0);
+            await store.claim('x', 'token', { limit: 1, lock: 1000, attempts: 1, error: '', keep: 2 });
+            await store.fail('x', id, 'token', '{}', 2);
+            await sleep(3);
+        }
+        assert.deepEqual((await store.failed('x', 10)).map(({ id }) => id), ['c', 'b']);
+        assert.equal(Number(await redis[0].admin('HLEN', '{keep:}data:x')), 2);
+        assert.equal(await store.remove('x', 'c') && await store.remove('x', 'b'), true);
+        assert.deepEqual(await redis[0].admin('KEYS', '*'), []);
+    });
+
+    test('jobs of a server that disappeared are taken over, and its answers no longer count', async () => {
+        const store = rapidfyJs.redisJobs(redis[0].client);
+        const options = { limit: 5, lock: 30, attempts: 2, error: '{"message":"gone"}', keep: 10 };
+        await store.add('orphan', 'a', '{"data":1}', 0);
+        assert.deepEqual((await store.claim('orphan', 'first', options)).jobs, [{ id: 'a', payload: '{"data":1}', attempt: 1 }]);
+        assert.equal(await store.renew('orphan', 'a', 'first', 60), true);
+        await sleep(40);
+        assert.deepEqual((await store.claim('orphan', 'second', options)).jobs, []);
+        await sleep(40);
+        assert.equal((await store.claim('orphan', 'second', options)).jobs[0].attempt, 2);
+        assert.equal(await store.renew('orphan', 'a', 'first', 60), false);
+        await store.complete('orphan', 'a', 'first');
+        assert.deepEqual(await store.counts('orphan'), { waiting: 0, delayed: 0, running: 1, failed: 0 });
+        await sleep(40);
+        const { jobs, lost } = await store.claim('orphan', 'third', options);
+        assert.deepEqual([jobs, lost], [[], [{ id: 'a', payload: '{"data":1}', attempt: 2 }]]);
+        assert.equal((await store.failed('orphan', 1))[0].error, '{"message":"gone"}');
+        await store.remove('orphan', 'a');
+    });
+
+    test('a stopping server gives its jobs back', async () => {
+        const jobs = create(redis[0]);
+        const type = jobs.define('long', { attempts: 1 }, (data, { signal }) => new Promise((resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); }));
+        await jobs.start();
+        const { id } = await type.add();
+        await until(async () => (await type.counts()).running === 1);
+        await jobs.stop({ timeout: 10 });
+        assert.deepEqual(await type.counts(), { waiting: 1, delayed: 0, running: 0, failed: 0 });
+        assert.equal(await type.remove(id), true);
+    });
+
+    test('several servers run each time of a schedule once, and make up for missed ones once', async () => {
+        const seen = [];
+        const servers = [0, 1, 0, 1].map((i) => create(redis[i]));
+        const hour = 3600000;
+        await rapidfyJs.redisJobs(redis[0].client).lastRun('hourly', '1h', Date.now() - 5 * hour);
+        for (const jobs of servers) {
+            jobs.define('tick', { schedule: '1s' }, (data, job) => { seen.push(job.scheduledFor.getTime()); });
+            jobs.define('hourly', { schedule: '1h' }, () => { seen.push('missed'); });
+        }
+        await Promise.all(servers.map((jobs) => jobs.start()));
+        await sleep(2150);
+        const ticks = seen.filter((time) => time !== 'missed');
+        assert.equal(seen.length - ticks.length, 1);
+        assert.ok(ticks.length === 2 || ticks.length === 3, `${ticks.length} runs`);
+        assert.deepEqual(ticks, ticks.map((time, i) => ticks[0] + i * 1000));
+    });
+
+    test('jobs go on after Redis has cut the connections', async () => {
+        const own = await open();
+        own.client.on('error', () => {});
+        const jobs = create(own);
+        jobs._poll = 100; // The message about the job can get lost.
+        const seen = [];
+        const type = jobs.define('steady', (data) => { seen.push(data); });
+        await jobs.start();
+        await redis[0].admin('CLIENT', 'KILL', 'ID', String(await own.admin('CLIENT', 'ID')));
+        await redis[0].admin('CLIENT', 'KILL', 'TYPE', 'pubsub');
+        await until(() => type.add('after').then(() => true, () => false));
+        await until(() => seen.length > 0);
+        await jobs.stop();
+        await own.close();
+    });
+
+    test('a job that Redis hands out too late is given back', async () => {
+        const jobs = create(redis[0], { store: rapidfyJs.redisJobs(redis[0].client, { timeout: 100 }) });
+        jobs._poll = 50;
+        const seen = [];
+        const type = jobs.define('late', { attempts: 1 }, (data, { attempt }) => { seen.push(attempt); });
+        await create(redis[1]).define('late', () => {}).add();
+        await jobs.start();
+        await until(() => seen.length === 1);
+        await redis[1].admin('CLIENT', 'PAUSE', '400', 'ALL');
+        await create(redis[1]).define('late', () => {}).add();
+        await until(() => seen.length === 2);
+        assert.deepEqual(seen, [1, 1]);
+        await until(isEmpty(type));
+    });
+});
+
+test('jobs do not start without Redis', async () => {
+    const lost = createClient({ url: `redis://${host}:1` });
+    lost.on('error', () => {});
+    lost.connect().catch(() => {});
+    const jobs = rapidfyJs.jobs({ store: rapidfyJs.redisJobs(lost, { timeout: 100 }) });
+    const type = jobs.define('a', () => {});
+    const app = rapidfyJs();
+    app.register(jobs);
+    await assert.rejects(app.ready(), /could not connect to Redis/);
+    await assert.rejects(type.add(), /did not answer within 100 ms/);
+    await app.close();
+    lost.destroy();
+});
 for (const type of Object.keys(SERVERS)) describe(`observe() with ${type}`, () => {
     test('queries become steps of the request that made them', async () => {
         const spans = [];

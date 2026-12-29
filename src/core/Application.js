@@ -71,6 +71,8 @@ class Application extends RouterClass {
         this._errorHandler = null;
         this._closeHooks = [];
         this._startHooks = [];
+        /** Background work: { start(), stop({ timeout }) }. Starts after the onStart hooks and stops before the onClose hooks. */
+        this._workers = [];
         this._starting = null;
         this._closing = null;
         this._compiled = null;
@@ -127,6 +129,7 @@ class Application extends RouterClass {
         if (!this._starting) {
             this._starting = (async () => {
                 for (const hook of this._startHooks) await hook();
+                for (const worker of this._workers) await worker.start();
             })();
         }
         return this._starting;
@@ -211,7 +214,7 @@ class Application extends RouterClass {
         const { server } = this;
         this._acceptUpgrades(this._compiled);
         this._closing = null;
-        if (this._startHooks.length === 0) return server.listen(...args);
+        if (this._startHooks.length === 0 && this._workers.length === 0) return server.listen(...args);
 
         this.ready().then(() => {
             if (!this._closing) server.listen(...args);
@@ -220,7 +223,7 @@ class Application extends RouterClass {
     }
 
     /**
-     * Stops accepting connections, lets running requests finish, closes WebSockets, then runs the onClose hooks.
+     * Stops accepting connections, lets running requests and jobs finish, closes WebSockets, then runs the onClose hooks.
      * @param {object} [options]
      * @param {number} [options.timeout=10000] - Milliseconds before open connections are cut.
      */
@@ -239,6 +242,8 @@ class Application extends RouterClass {
             clearTimeout(timer);
         }
         const socketsClosed = this.sockets._close(timeout);
+        // Together with the requests, and before the hooks close the databases that jobs use.
+        const workersStopped = Promise.allSettled(this._workers.map((worker) => worker.stop({ timeout })));
         if (server && server.listening) {
             await new Promise((resolve) => {
                 const timer = setTimeout(() => server.closeAllConnections(), timeout);
@@ -250,8 +255,9 @@ class Application extends RouterClass {
             });
         }
         await socketsClosed;
+        const stopped = await workersStopped;
         this._starting = null; // listen() starts everything again.
-        const failures = [];
+        const failures = stopped.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
         for (const hook of this._closeHooks) {
             try {
                 await hook();

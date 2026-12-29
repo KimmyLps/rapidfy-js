@@ -97,6 +97,20 @@ app.register(mailer, { from: 'a@b.com' }).register((target) => { target.get('/he
 app.register(mailer, {});
 app.ready().then(() => app.hasPlugin('mailer'));
 
+const jobs = rapidfyJs.jobs({ store: rapidfyJs.redisJobs(createClient(), { prefix: 'shop:' }), onError: (err, job, next) => { if (job && !next) job.name.trim(); } });
+const receipt = jobs.define('receipt', { attempts: 5, backoff: '10s', timeout: 60000 }, async ({ orderId }: { orderId: number }, { signal, attempt }) => fetch(`/${orderId.toFixed()}`, { signal }).then(() => attempt.toFixed()));
+receipt.add({ orderId: 1 }, { delay: '10m', id: 1 }).then(({ id, added }) => (added ? receipt.remove(id) : receipt.retry(id)));
+receipt.failed({ limit: 5 }).then(([job]) => job.data.orderId.toFixed() + job.error.message);
+// @ts-expect-error The data has the wrong type.
+receipt.add({ orderId: 'a' });
+// @ts-expect-error The data is missing.
+receipt.add();
+jobs.define('report', { schedule: '0 8 * * *', timezone: 'Asia/Bangkok', catchUp: false }, (data, job) => job.scheduledFor?.getTime()).add();
+// @ts-expect-error Unknown option.
+jobs.define('a', { retries: 5 }, () => {});
+rapidfyJs.jobs({ store: rapidfyJs.redisJobs(new IORedis.Redis()) }).start();
+rapidfyJs.jobs({ store: rapidfyJs.memoryJobs() }).stop({ timeout: 5 });
+app.register(jobs);
 app.observe({ service: 'shop', traces: { endpoint: 'http://localhost:4318', sampleRate: 0.1 }, metrics: { guard: auth.requireLogin }, logs: { level: 'debug' }, skip: (req) => req.pathname === '/health' });
 app.get('/price', async (req, res) => {
     const price: number = await req.trace('price', { items: 2 }, async (span) => { span.set('currency', 'THB'); return 7; });
