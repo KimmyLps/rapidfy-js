@@ -56,7 +56,7 @@ class Application extends RouterClass {
         /** Shared state, e.g. app.locals.db = pool; available as req.app.locals. */
         this.locals = {};
         /** Open WebSocket connections: app.sockets.broadcast(room, data). */
-        this.sockets = new SocketHub();
+        this.sockets = new SocketHub(this);
         this.handleRequest = this._handleRequest.bind(this);
         this.handleUpgrade = this._handleUpgrade.bind(this);
 

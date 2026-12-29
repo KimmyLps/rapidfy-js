@@ -263,7 +263,7 @@ In the browser: `new WebSocket('wss://example.com/chat/1')`. Middleware runs bef
 | `socket.onMessage((data, { isBinary }) => ...)` | Text arrives as a string, bytes as a buffer |
 | `socket.onClose((code, reason) => ...)`, `socket.close(code, reason)` | Use codes from 4000 to 4999 for your own reasons |
 | `socket.join(room)`, `socket.leave(room)`, `socket.broadcast(room, data)` | Rooms; a closed connection leaves them by itself |
-| `app.sockets.broadcast(room, data)`, `app.sockets.in(room)`, `app.sockets.size` | All open connections |
+| `app.sockets.broadcast(room, data)`, `app.sockets.in(room)`, `app.sockets.size` | All open connections; `broadcast` returns the number of receivers |
 
 | Option, as in `app.ws(path, { json: true }, handler)` | |
 | --- | --- |
@@ -283,7 +283,28 @@ app.ws('/chat/:room', auth.requireLogin, (socket, req) => {
 });
 ```
 
-An error in a callback closes that connection only. Rooms live in the memory of one process, so a broadcast does not reach clients of another one. For a server of your own, such as HTTPS, add `server.on('upgrade', app.handleUpgrade)`.
+An error in a callback closes that connection only. For a server of your own, such as HTTPS, add `server.on('upgrade', app.handleUpgrade)`, and call `await app.ready()` first.
+
+### Several processes or servers
+
+Rooms live in the memory of one process. If you run several, let broadcasts reach all of them through Redis, with a client of the [`redis`](https://www.npmjs.com/package/redis) or [`ioredis`](https://www.npmjs.com/package/ioredis) package:
+
+```javascript
+const redis = require('redis').createClient({ url: process.env.REDIS_URL });
+redis.on('error', (err) => console.error('Redis:', err.message));
+await redis.connect();
+
+app.sockets.use(rapidfyJs.redisBroker(redis)); // Before app.listen()
+```
+
+`socket.broadcast()` and `app.sockets.broadcast()` stay the same. The number they return, `app.sockets.in(room)` and `app.sockets.size` only count connections of the same process.
+
+* `listen()` waits until Redis answers. If it does not within `timeout` (`5000` ms), the server reports an `error` and does not start.
+* If Redis fails later, broadcasts still reach the clients of the same process, and the error is logged. What the other processes miss in that time is not sent again, so keep messages that must not get lost in a database.
+* Applications that share a Redis server need different names: `redisBroker(redis, { channel: 'shop' })`. The database number does not separate them.
+* Anyone who can publish on that Redis server can write to your clients, so do not leave it open to others.
+
+To use something other than Redis, pass an object with `publish(message)` and `subscribe(onMessage, onError)`. `subscribe` may be `async` and returns a function that ends it.
 
 ## Plugins
 
