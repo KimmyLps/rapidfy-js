@@ -69,3 +69,14 @@ test('addresses of one IPv6 network count together', async () => {
     expect(await remaining('192.0.2.2')).toBe('99');
     expect(await remaining('::ffff:192.0.2.2')).toBe('98');
 });
+
+test('an IPv4 address inside of an IPv6 one is read in every spelling', async () => {
+    const app = rapidfyJs({ logErrors: false, trustProxy: 1 });
+    app.get('/', (req, res) => res.json(req.ip));
+    const { fetch: request } = await start(app);
+    const read = async (ip) => (await request('/', { headers: { 'x-forwarded-for': ip } })).json();
+    for (const ip of ['::ffff:192.0.2.10', '::FFFF:192.0.2.10', '::ffff:c000:20a', '0:0:0:0:0:ffff:192.0.2.10', '0:0::ffff:C000:020A']) {
+        expect([ip, await read(ip)]).toEqual([ip, '192.0.2.10']);
+    }
+    for (const ip of ['::1', '2001:db8::ffff:c000:20a', '::ffff:0:c000:20a']) expect(await read(ip)).toBe(ip);
+});
