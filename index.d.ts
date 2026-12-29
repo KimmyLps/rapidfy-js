@@ -650,6 +650,7 @@ declare namespace rapidfyJs {
     export function rateLimit(options?: {
         windowMs?: number;
         max?: number;
+        /** Who to count. Default: the IP address, or for IPv6 its /64 network. */
         key?: (req: Request) => string;
         skip?: (req: Request) => boolean;
         message?: string;

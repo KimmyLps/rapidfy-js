@@ -345,3 +345,17 @@ test('mistakes are reported', async () => {
     app.get('/', cache.route(), (req, res) => res.json(1));
     expect((await (await start(app)).fetch('/')).status).toBe(500);
 });
+
+test('a visitor who reads slowly does not hold up the others', async () => {
+    const { Readable } = require('stream');
+    const { get, port, count } = await serve({}, (req, res) => {
+        let left = 300;
+        res.send(new Readable({ read() { this.push(left-- > 0 ? Buffer.alloc(65536, 97) : null); } }));
+    }, { cacheOptions: { maxSize: '20mb' } });
+    const slow = http.get({ port, host: '127.0.0.1', path: '/', headers: { host: `127.0.0.1:${port}` } });
+    slow.on('error', () => {});
+    await new Promise((resolve) => { slow.on('response', resolve); }); // Its body is never read.
+    const [state, body] = await get('/');
+    expect([state, body.length, count.runs]).toEqual(['HIT', 300 * 65536, 1]);
+    slow.destroy();
+});

@@ -247,3 +247,39 @@ test('handleRequest works in a server created elsewhere', async () => {
     server.closeAllConnections();
     server.close();
 });
+
+describe('unusual addresses', () => {
+    const refuse = () => { throw new rapidfyJs.HttpError(401, 'Login required'); };
+
+    test('the middleware of a path treats repeated slashes and line breaks like other addresses', async () => {
+        const app = create();
+        app.use('/files/private', refuse);
+        app.use('/api/*/admin', refuse);
+        app.use('/a/:rest(.*)/b', refuse);
+        app.get('/files/*', say('file'));
+        app.get('/api/:shop/admin', say('admin'));
+        app.get('/a/:id/b', say('b'));
+        const { raw } = await start(app);
+        const paths = ['/files/private/x', '/files//private/x', '/files///private//x', '/api/1/admin', '/api/%0A/admin', '/api/%E2%80%A8/admin', '/a/%0A/b'];
+        for (const path of paths) expect([path, (await raw(get(path))).split(' ')[1]]).toEqual([path, '401']);
+        expect(await raw(get('/files/public/x'))).toContain('200 OK');
+    });
+
+    test('several parameters in one segment are read in a short time', () => {
+        const { compilePath, readParams, splitPath } = require('../src/core/path-pattern');
+        const read = (path, address) => {
+            const pattern = compilePath(path);
+            return pattern.regex.test(address) ? { ...readParams(pattern, splitPath(address)) } : null;
+        };
+        expect(read('/:y-:m-:d', '/2025-01-31')).toEqual({ y: '2025', m: '01', d: '31' });
+        expect(read('/:a-:b', '/x-y-z')).toEqual({ a: 'x-y', b: 'z' });
+        expect(read('/:a-:b', '/x--')).toEqual({ a: 'x', b: '-' });
+        expect(read('/:a-:b', '/x-y-')).toEqual({ a: 'x', b: 'y-' });
+        expect(read('/:id(\\d+)-:slug', '/7-big-sale')).toEqual({ id: '7', slug: 'big-sale' });
+        expect(read('/*/x/*', '/a/x/b/x/c')).toEqual({ '*': 'c' });
+
+        const started = performance.now();
+        for (const path of ['/:a-:b-:c', '/:a-:b-:c-:d', '/:a:b:c', '/*-*-*-x']) expect(read(path, `/${'-'.repeat(15000)}/!`)).toBeNull();
+        expect(performance.now() - started).toBeLessThan(1000);
+    });
+});
