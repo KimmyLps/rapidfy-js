@@ -108,6 +108,8 @@ const rules = {
 const NEEDS_PARAM = new Set(['date_format', 'regex', 'in', 'not_in', 'same', 'min', 'max', 'size', 'between', 'mimes']);
 const customMessages = new Map();
 const settings = { locale: 'en' };
+/** More than anybody reads, and it keeps the answer short. */
+const MAX_ERRORS = 100;
 
 // ----------------------------------------------------
 // Reading and writing nested fields ("address.city", "items.*.price")
@@ -267,8 +269,9 @@ function runRules(req, sources, compiled, options = {}) {
 
     const errors = {};
     const validated = {};
+    let errorCount = 0;
 
-    for (const entry of compiled) {
+    checks: for (const entry of compiled) {
         const inList = entry.keys.at(-1) === '*';
         entry.keys.forEach((key, i) => {
             if (key !== '*' || i === entry.keys.length - 1) return;
@@ -308,8 +311,11 @@ function runRules(req, sources, compiled, options = {}) {
                 }
             }
 
-            if (failure) errors[field] = [failure];
-            else if (value === undefined || (isEmpty && !inList)) writeParents(validated, keys, data);
+            if (failure) {
+                errors[field] = [failure];
+                errorCount++;
+                if (errorCount === MAX_ERRORS) break checks;
+            } else if (value === undefined || (isEmpty && !inList)) writeParents(validated, keys, data);
             else {
                 // When nested fields have rules of their own, only those fields are copied. Copying the
                 // whole object would let undeclared keys through.
@@ -320,7 +326,7 @@ function runRules(req, sources, compiled, options = {}) {
         }
     }
 
-    if (Object.keys(errors).length > 0) {
+    if (errorCount > 0) {
         const locale = messages[options.locale || settings.locale] || messages.en;
         return { error: true, errors, message: locale.summary };
     }

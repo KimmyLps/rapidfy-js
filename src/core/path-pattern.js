@@ -43,29 +43,53 @@ function toComparable(segments) {
     return `/${segments.map((s) => s.replace(/\//g, '%2F')).join('/')}`;
 }
 
+const escapeText = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+
+/**
+ * The part of a pattern that reads one parameter or "*".
+ *
+ * With several of them in a row, as in "/:year-:month-:day", the first one takes as much as it can. The ones after it
+ * need to contain the text in between only at their ends, which leaves few ways to divide an address.
+ * @param {string} name
+ * @param {{ name: string, text: string }} [previous] - The one in front, if it takes any text, and the text in between.
+ */
+function anyText(name, previous) {
+    const isWildcard = name === '*';
+    const char = isWildcard ? '.' : '[^/]';
+    const canMove = previous && !REGEX_SYNTAX.test(previous.text)
+        && (previous.name === '*' || (!isWildcard && !previous.text.includes('/')));
+    if (!canMove) return isWildcard ? '.*' : '[^/]+';
+    if (previous.text === '') return isWildcard ? '' : '[^/]';
+    const between = escapeText(previous.text);
+    const rest = `(?:(?!${between})${char})*(?:${between})?`; // It can still end with that text, as in "a-b-".
+    return isWildcard ? rest : `${char}${rest}`;
+}
+
 function toRegex(path, prefixOnly) {
     const names = [];
     const plain = path.replace(PARAM_TOKEN, '');
     // Paths that already contain regular expression syntax, e.g. "/files/(.*)", are used as written.
     const isRegex = REGEX_SYNTAX.test(plain);
-    const literal = (text) => (isRegex ? text : text.replace(/\./g, '\\.').replace(/\*/g, () => {
-        names.push('*');
-        return `(?<p${names.length - 1}>.*)`;
-    }));
+    const tokens = isRegex ? PARAM_TOKEN : new RegExp(`${PARAM_TOKEN.source}|\\*`, 'g');
 
     let source = '';
     let last = 0;
-    for (const match of path.matchAll(PARAM_TOKEN)) {
-        const [token, slash = '', name, constraint, optional] = match;
-        source += literal(path.slice(last, match.index));
-        const group = `(?<p${names.length}>${constraint ? constraint.slice(1, -1) : '[^/]+'})`;
+    let previous;
+    for (const match of path.matchAll(tokens)) {
+        const [token, slash = '', name = '*', constraint, optional] = match;
+        const text = path.slice(last, match.index);
+        source += isRegex ? text : escapeText(text);
+        const content = constraint ? constraint.slice(1, -1) : anyText(name, previous && { name: previous, text: text + slash });
+        const group = `(?<p${names.length}>${content})`;
         names.push(name);
         source += optional ? `(?:${slash}${group})?` : slash + group;
         last = match.index + token.length;
+        previous = constraint ? undefined : name;
     }
-    source += literal(path.slice(last));
+    source += isRegex ? path.slice(last) : escapeText(path.slice(last));
 
-    return { regex: new RegExp(`^${source}${prefixOnly ? '(?=/|$)' : '$'}`), names };
+    // With "s", a "." also stands for a line break, which a request can contain as "%0A".
+    return { regex: new RegExp(`^${source}${prefixOnly ? '(?=/|$)' : '$'}`, 's'), names };
 }
 
 function decodeGroup(value) {
@@ -131,10 +155,19 @@ function readParams(pattern, segments) {
 }
 
 /**
- * Checks whether a middleware path covers a request path.
+ * Checks whether a middleware path covers a request path. Repeated slashes count as one, as they do for files.
  * @returns {number} Number of request segments covered, or -1.
  */
 function matchPrefix(pattern, segments) {
+    if (!segments.includes('')) return countCovered(pattern, segments);
+    const covered = countCovered(pattern, segments.filter((segment) => segment !== ''));
+    if (covered < 1) return covered;
+    let index = 0;
+    for (let found = 0; found < covered; index++) if (segments[index] !== '') found++;
+    return index;
+}
+
+function countCovered(pattern, segments) {
     if (pattern.regex) {
         pattern.regex.lastIndex = 0;
         const match = pattern.regex.exec(toComparable(segments));
@@ -145,7 +178,6 @@ function matchPrefix(pattern, segments) {
         if (parts[i].type === 'wildcard') return i;
         if (i >= segments.length) return -1;
         if (parts[i].type === 'static' && parts[i].value !== segments[i]) return -1;
-        if (parts[i].type === 'param' && segments[i] === '') return -1;
     }
     return parts.length;
 }

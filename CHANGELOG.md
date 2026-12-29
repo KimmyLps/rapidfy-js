@@ -11,6 +11,15 @@
 - Rooms with a number and with the same number as text are one room.
 - An error answer to a request without a body no longer closes the connection.
 
+### Changed since 2.0.0-beta.3
+
+- Middleware with a path treats repeated slashes in the address as one, and `*` and `.` in a path also stand for line breaks.
+- Paths with several parameters in one segment, such as `/:year-:month-:day`, are matched in a short time for every address.
+- `rateLimit()` counts IPv6 visitors by their /64 network. Pass `key: (req) => req.ip` for single addresses.
+- An answer to a failed validation lists 100 problems at most.
+- `static()` answers 404 for hidden folders, as it does for hidden files.
+- A visitor who reads slowly no longer holds up others who wait for the same answer of `cache()`.
+
 ### Added since 2.0.0-beta.2
 
 - TypeScript works out the type of `req.valid` from the rules of a route's `schema`, also for WebSocket routes and `req.validate()`. `Infer` and `InferSchema` give those types a name. This needs TypeScript 5.3 or newer.
