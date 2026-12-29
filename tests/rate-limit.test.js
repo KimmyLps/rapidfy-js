@@ -53,3 +53,19 @@ test('redisStore reports mistakes at start-up', () => {
     // Two limits with one prefix would add up their requests.
     expect(() => rapidfyJs.redisStore(client, { prefix: 'login:' })).toThrow(/prefix/);
 });
+
+test('addresses of one IPv6 network count together', async () => {
+    const app = rapidfyJs({ logErrors: false, trustProxy: 1 });
+    app.use(rapidfyJs.rateLimit());
+    app.get('/', (req, res) => res.json(req.ip));
+    const { fetch: request } = await start(app);
+    const remaining = async (ip) => (await request('/', { headers: { 'x-forwarded-for': ip } })).headers.get('ratelimit-remaining');
+    expect(await remaining('2001:db8:1:2::1')).toBe('99');
+    expect(await remaining('2001:0DB8:1:2:ffff::9')).toBe('98');
+    expect(await remaining('2001:db8:1:2:3:4:5.6.7.8')).toBe('97');
+    expect(await remaining('2001:db8:1:3::1')).toBe('99');
+    expect(await remaining('2001:db8::1')).toBe('99');
+    expect(await remaining('192.0.2.1')).toBe('99');
+    expect(await remaining('192.0.2.2')).toBe('99');
+    expect(await remaining('::ffff:192.0.2.2')).toBe('98');
+});

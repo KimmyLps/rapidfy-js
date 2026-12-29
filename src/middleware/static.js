@@ -27,6 +27,7 @@ function serveStatic(root, options = {}) {
         const segments = splitPath(req.pathname).slice(req.mountDepth || 0);
         // A segment that contains a separator after decoding is not a file name.
         if (segments.some((segment) => segment === '..' || /[/\\\0]/.test(segment))) return next();
+        if (fileOptions.dotfiles !== 'allow' && segments.some((segment) => segment.length > 1 && segment.startsWith('.'))) return next();
         let relative = segments.join('/');
 
         const stats = await fs.promises.stat(resolveFile(relative, base)).catch(() => null);

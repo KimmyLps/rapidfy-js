@@ -361,3 +361,20 @@ describe('middleware', () => {
         expect(lines[0]).toMatchObject({ id: 'abc', status: 200, url: '/', contentLength: 1 });
     });
 });
+
+describe('files behind a login', () => {
+    test('repeated slashes count as one, and hidden folders are not found', async () => {
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'rapidfy-private-'));
+        fs.mkdirSync(path.join(folder, 'private'));
+        fs.mkdirSync(path.join(folder, '.git'));
+        fs.writeFileSync(path.join(folder, 'private', 'a.txt'), 'secret');
+        const app = rapidfyJs({ logErrors: false });
+        app.use('/private', () => { throw new rapidfyJs.HttpError(401, 'Login required'); });
+        app.use(rapidfyJs.static(folder));
+        const { raw } = await start(app);
+        const status = async (address) => Number((await raw(`GET ${address} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`)).split(' ')[1]);
+        for (const address of ['/private/a.txt', '//private/a.txt', '///private//a.txt', '/./private/a.txt']) expect([address, await status(address)]).toEqual([address, 401]);
+        expect(await status('/.git')).toBe(404);
+        fs.rmSync(folder, { recursive: true });
+    });
+});

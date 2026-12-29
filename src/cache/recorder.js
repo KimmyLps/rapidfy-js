@@ -69,7 +69,9 @@ function recordAnswer(req, res, { maxSize, canKeep, onAnswer, onRefuse }) {
     res.write = function write(chunk, ...args) {
         readHead();
         keep(chunk, args[0]);
-        return original.write.call(res, chunk, ...args);
+        const canTakeMore = original.write.call(res, chunk, ...args);
+        // Others wait for this answer, so a visitor who reads slowly must not hold it up. It is in memory anyway.
+        return isKept || canTakeMore;
     };
 
     res.end = function end(chunk, ...args) {

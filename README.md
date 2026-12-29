@@ -110,7 +110,9 @@ app.use((req, res, next) => { req.startedAt = Date.now(); next(); });
 | `idempotency()` | Runs a request only once, however often it is sent | See [Repeated requests](#repeated-requests) |
 | `requestId()` | Adds an id in `req.id` and `X-Request-Id` | `header`, `trustHeader` |
 
-`rateLimit()` counts in the memory of one process. If you run several, let them count together in Redis, with a client of the [`redis`](https://www.npmjs.com/package/redis) or [`ioredis`](https://www.npmjs.com/package/ioredis) package:
+`rateLimit()` counts requests by IP address, and for IPv6 by the /64 network, because one visitor has all of its addresses. Pass `key` to count by something else.
+
+The counts are in the memory of one process. If you run several, let them count together in Redis, with a client of the [`redis`](https://www.npmjs.com/package/redis) or [`ioredis`](https://www.npmjs.com/package/ioredis) package:
 
 ```javascript
 const redis = require('redis').createClient({ url: process.env.REDIS_URL });

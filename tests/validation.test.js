@@ -115,3 +115,10 @@ test('route schemas answer in the language of the application', async () => {
     const { message, errors } = await (await post('/', {})).json();
     expect([message, errors]).toEqual(['ข้อมูลที่ส่งมาไม่ผ่านการตรวจสอบ', { name: ['กรุณาระบุ Name'] }]);
 });
+
+test('a list with very many mistakes gets a short answer', () => {
+    const { runRules, compileRules } = require('../src/core/Validator');
+    const result = runRules({ body: { items: new Array(5000).fill(1) } }, ['body'], compileRules({ items: 'array', 'items.*': 'string' }));
+    expect(result.error).toBe(true);
+    expect(Object.keys(result.errors)).toHaveLength(100);
+});
