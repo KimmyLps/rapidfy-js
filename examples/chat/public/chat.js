@@ -35,7 +35,7 @@ join.addEventListener('submit', (event) => {
     socket.onmessage = (event) => {
         const message = JSON.parse(event.data);
         if (message.people) status.textContent = `${room}, ${message.people} online`;
-        show(message);
+        else show(message);
     };
     socket.onclose = ({ reason }) => {
         status.textContent = reason || 'Disconnected';

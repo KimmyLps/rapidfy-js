@@ -186,6 +186,10 @@ declare namespace rapidfyJs {
     export interface Sockets extends Iterable<Socket> {
         /** Open connections of this process. */
         readonly size: number;
+        /** Number of connections in a room, with use() those of all processes together. */
+        count(room: string | number): number;
+        /** Runs shortly after count(room) changed, in every process. Tell the clients of this one: in(room). */
+        onCount(callback: (room: string, count: number) => unknown): this;
         /** Connections of this process in a room. */
         in(room: string | number): Socket[];
         /** Sends to everyone in the room and returns how many of them are connected to this process. */

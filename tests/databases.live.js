@@ -229,6 +229,9 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`WebSocket rooms wi
             await until(() => clients[1].received.length >= expected.length);
             await sleep(50);
             for (const { received } of clients) assert.deepEqual(received, expected);
+            await until(() => apps.every((app) => app.sockets.count(1) === 2));
+            clients[1].close();
+            await until(() => apps.every((app) => app.sockets.count(1) === 1));
         } finally {
             await stopAll();
         }
