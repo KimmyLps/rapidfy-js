@@ -124,6 +124,8 @@ declare namespace rapidfyJs {
         responses?: Record<string | number, string | { description?: string; schema?: Rules | object; example?: unknown; [key: string]: unknown }>;
         /** Leave the route out of the documentation. */
         hidden?: boolean;
+        /** Milliseconds until a request without an answer gets status 503. Replaces the limit of the application; 0 means none. */
+        timeout?: number;
     }
 
     // ------------------------------------------------------------ Request and response
@@ -157,6 +159,10 @@ declare namespace rapidfyJs {
         protocol: 'http' | 'https';
         readonly secure: boolean;
         id?: string;
+        /** Aborted when the client leaves or the time limit is over. Pass it on to fetch() and other slow work. */
+        signal: AbortSignal;
+        /** The key of a request that idempotency() protects. */
+        idempotencyKey?: string;
         /** Room for your own middleware, e.g. req.user. */
         [key: string]: any;
 
@@ -345,6 +351,8 @@ declare namespace rapidfyJs {
         etag?: boolean;
         /** Language of validation messages: 'en', 'th' or one added with setLocale(). */
         locale?: string;
+        /** Milliseconds until a request without an answer gets status 503. No limit by default. */
+        timeout?: number;
         logErrors?: boolean;
         /** HTML error page in browsers. Defaults to true when NODE_ENV=development. */
         devErrors?: boolean;
@@ -478,6 +486,41 @@ declare namespace rapidfyJs {
         /** Milliseconds to wait for Redis. */
         timeout?: number;
     }): RateLimitStore;
+
+    /** An answer that idempotency() keeps. Can be stored as JSON. */
+    export interface KeptAnswer {
+        status?: number;
+        headers?: Array<[string, number | string | string[]]>;
+        /** Base64, or null if the answer cannot be repeated. */
+        body: string | null;
+    }
+    export interface IdempotencyStore {
+        /** Must be atomic: takes the id for `lockMs` and returns nothing, or returns what is already there. */
+        start(id: string, entry: { token: string; fingerprint: string }, lockMs: number): Awaitable<{ fingerprint: string; answer?: KeptAnswer | null } | null | undefined>;
+        /** Extends the lock if it still has this token. */
+        renew(id: string, token: string, lockMs: number): Awaitable<unknown>;
+        /** Replaces the lock with the answer, unless it has another token. */
+        save(id: string, entry: { token: string; fingerprint: string; answer: KeptAnswer }, keepMs: number): Awaitable<unknown>;
+        /** Removes the lock if it still has this token. */
+        release(id: string, token: string): Awaitable<unknown>;
+    }
+    /** Runs a request once, and answers repeated ones with the same Idempotency-Key header with the first answer. */
+    export function idempotency(options?: {
+        /** Defaults to memoryIdempotency(). */
+        store?: IdempotencyStore;
+        /** How long answers are kept: seconds, or a text such as '12h'. Defaults to '24h'. */
+        expiresIn?: number | string;
+        /** Refuse requests without a key. Defaults to true. */
+        required?: boolean;
+        /** Whose key it is. Defaults to req.user.sub or req.user.id, or else the Authorization header. */
+        user?: (req: Request) => Awaitable<string | number | null | undefined>;
+        /** Which answers are final. After the others the request can run again. Defaults to all except 4xx. */
+        keepAnswer?: (status: number, req: Request) => Awaitable<boolean>;
+    }): Handler;
+    /** Answers in the memory of this process. */
+    export function memoryIdempotency(): IdempotencyStore;
+    /** Answers in Redis, for several processes. Takes a connected client of the `redis` or `ioredis` package. */
+    export function redisIdempotency(client: { eval(...args: any[]): any }, options?: { prefix?: string; timeout?: number }): IdempotencyStore;
 
     export function serveStatic(root: string, options?: {
         index?: string | false;

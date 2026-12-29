@@ -154,6 +154,9 @@ function toOperation(route, template) {
         if (value !== undefined) operation[key] = value;
     });
     const parameters = toParameters(template, schema);
+    for (const parameter of route.parameters || []) {
+        if (!parameters.some((other) => other.name === parameter.name && other.in === parameter.in)) parameters.push(parameter);
+    }
     if (parameters.length > 0) operation.parameters = parameters;
     if (requestBody) {
         operation.requestBody = requestBody;
@@ -192,7 +195,7 @@ function merge(base, extra) {
 
 /**
  * Creates an OpenAPI 3.1 document.
- * @param {Array} routes - From app.routes().
+ * @param {Array} routes - { method, path, options, parameters }, the last ones from middleware.
  * @param {object} options - { info, servers, security, securitySchemes, definition }
  * @param {object[]} [fragments] - Partial documents, e.g. from @openapi comments.
  */

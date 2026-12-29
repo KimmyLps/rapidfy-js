@@ -15,6 +15,9 @@
 
 - TypeScript works out the type of `req.valid` from the rules of a route's `schema`, also for WebSocket routes and `req.validate()`. `Infer` and `InferSchema` give those types a name. This needs TypeScript 5.3 or newer.
 - `app.client('public/api.js')` and `npx rapidfy-js client` write a client for web pages, with types for the paths, parameters, bodies and described answers of all routes.
+- Time limits: the `timeout` option of the application and of routes answers 503, and `req.signal` stops the work, also when the client leaves.
+- `idempotency()` runs a request such as a payment only once, however often it is sent, and `redisIdempotency()` shares that between servers.
+- `cors()` allows the `Idempotency-Key` header by default.
 
 ### Changed since 2.0.0-beta.2
 
