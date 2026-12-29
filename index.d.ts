@@ -419,6 +419,51 @@ declare namespace rapidfyJs {
         timeout?: number;
     }): RateLimitStore;
 
+    // ------------------------------------------------------------ Cache
+
+    /** Keeps answers and the versions of groups. Values can be stored as JSON. */
+    export interface CacheStore {
+        get(key: string): Awaitable<any>;
+        set(key: string, value: any, keepMs: number): Awaitable<unknown>;
+        /** The current version of each group, in the same order. A group without one gets a random one and keeps it for at least `keepMs`. */
+        versions(groups: string[], keepMs: number): Awaitable<string[]>;
+        /** Forgets the versions, so that the answers from before are no longer used. */
+        clear(groups: string[]): Awaitable<unknown>;
+    }
+    export type CacheGroup = string | number;
+    export interface CacheRouteOptions {
+        /** Seconds, or a text such as '5m'. */
+        expiresIn?: number | string;
+        /** Names for clear(). */
+        groups?: CacheGroup | CacheGroup[] | ((req: Request) => Awaitable<CacheGroup | CacheGroup[] | null | undefined>);
+        /**
+         * `false`: the answer is the same for everyone. `true`: every user has their own, by req.user.sub or req.user.id.
+         * A function returns whose answer it is. By default, requests with a login or cookies do not use the cache.
+         */
+        user?: boolean | ((req: Request) => Awaitable<string | number | null | undefined>);
+        /** What else the answer depends on, besides the address, e.g. the language. */
+        key?: (req: Request) => unknown;
+    }
+    export interface Cache {
+        /** Middleware that answers GET and HEAD requests from the cache. Put it after the login. */
+        route(options?: CacheRouteOptions): Handler;
+        /** Clears the answers of one or more groups. Fails if the store does. */
+        clear(...groups: Array<CacheGroup | CacheGroup[]>): Promise<void>;
+        clearAll(): Promise<void>;
+    }
+    export function cache(options?: {
+        /** Defaults to memoryCache(). */
+        store?: CacheStore;
+        /** For routes that do not set their own. Defaults to one minute. */
+        expiresIn?: number | string;
+        /** Larger answers are not kept. Defaults to '1mb'. */
+        maxSize?: Size;
+    }): Cache;
+    /** Answers in the memory of this process, 50 MB by default. */
+    export function memoryCache(options?: { maxSize?: Size }): CacheStore;
+    /** Answers in Redis, for several processes. Takes a connected client of the `redis` or `ioredis` package. */
+    export function redisCache(client: { eval(...args: any[]): any }, options?: { prefix?: string; timeout?: number }): CacheStore;
+
     export function serveStatic(root: string, options?: {
         index?: string | false;
         maxAge?: number;

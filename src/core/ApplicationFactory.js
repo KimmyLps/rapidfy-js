@@ -7,6 +7,7 @@ const { Router } = require('./Router');
 const { addRule, setLocale } = require('./Validator');
 const { hashPassword, verifyPassword } = require('../auth/password');
 const MemorySessions = require('../auth/memory-sessions');
+const MemoryCache = require('../cache/memory-store');
 const bodyParsers = require('../middleware/body-parsers');
 
 /**
@@ -36,6 +37,11 @@ module.exports = Object.assign(createApplication, {
     rateLimit: require('../middleware/rate-limit'),
     redisStore: require('../middleware/redis-store'),
     compress: require('../middleware/compress'),
+
+    // Cache
+    cache: require('../cache'),
+    memoryCache: (options) => new MemoryCache(options),
+    redisCache: require('../cache/redis-store'),
 
     // WebSocket
     redisBroker: require('../websocket/redis-broker'),
