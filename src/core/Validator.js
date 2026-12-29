@@ -21,7 +21,7 @@ function compareSize(value, param, compare) {
     return compare(measured.size, measured.kind === 'file' ? parseBytes(param) : Number(param));
 }
 
-const isListed = (value, param) => param.split(',').some((option) => option.trim() === String(value));
+const isListed = (value, param) => (value === null || typeof value !== 'object') && param.split(',').some((option) => option.trim() === String(value));
 
 const DATE_PARTS = { YYYY: 4, YY: 2, MM: 2, DD: 2, HH: 2, mm: 2, ss: 2 };
 
@@ -86,7 +86,8 @@ const rules = {
         regex.lastIndex = 0;
         return typeof value === 'string' && regex.test(value);
     },
-    in: (value, param) => (Array.isArray(value) ? value : [value]).every((item) => isListed(item, param)),
+    // A list needs the "array" rule as well, so that "in:open,paid" always gives one of the two.
+    in: (value, param, { isList }) => (isList && Array.isArray(value) ? value : [value]).every((item) => isListed(item, param)),
     not_in: (value, param) => (Array.isArray(value) ? value : [value]).every((item) => !isListed(item, param)),
     same: (value, param, { data }) => value === readPath(data, param),
     confirmed: (value, param, { data, field }) => value === readPath(data, `${field}_confirmation`),
@@ -132,6 +133,22 @@ function writePath(target, keys, value, source) {
         to = to[keys[i]];
     }
     to[keys[keys.length - 1]] = value;
+}
+
+/** Creates the objects and lists around a field, as far as the data has them. An entry of a list is never left out. */
+function writeParents(target, keys, source) {
+    let from = source;
+    let to = target;
+    for (const key of keys.slice(0, -1)) {
+        from = hasOwn(from, key) ? from[key] : undefined;
+        if (!hasOwn(to, key)) {
+            if (from !== null && typeof from === 'object') to[key] = Array.isArray(from) ? [] : {};
+            else if (Array.isArray(to)) to[key] = {};
+            else return;
+        }
+        to = to[key];
+        if (to === null || typeof to !== 'object') return;
+    }
 }
 
 /** Replaces each "*" with the indexes that exist in the data. */
@@ -192,6 +209,9 @@ function compileRules(definition) {
             required: names.includes('required'),
             nullable: names.includes('nullable'),
             isFile: names.includes('file') || names.includes('mimes'),
+            isList: names.includes('array'),
+            // "" cannot be a value of these fields, so it means that the field was left empty.
+            skipsEmptyText: ['integer', 'numeric', 'boolean', 'object', 'file', 'mimes', 'in'].some((name) => names.includes(name)),
             coerceTo: ['integer', 'numeric', 'boolean', 'array'].find((name) => names.includes(name)) || null,
         };
     });
@@ -249,10 +269,18 @@ function runRules(req, sources, compiled, options = {}) {
     const validated = {};
 
     for (const entry of compiled) {
+        const inList = entry.keys.at(-1) === '*';
+        entry.keys.forEach((key, i) => {
+            if (key !== '*' || i === entry.keys.length - 1) return;
+            for (const parent of expandPath(data, entry.keys.slice(0, i + 1))) writeParents(validated, [...parent, ''], data);
+        });
         for (const keys of expandPath(data, entry.keys)) {
             const field = keys.join('.');
             let value = readPath(data, field);
-            if (entry.isFile && value === undefined && req.files) value = readPath(req.files, field);
+            if (entry.isFile && value === undefined && req.files) {
+                value = readPath(req.files, field);
+                if (entry.isList) value = coerce(value, 'array');
+            }
             if (entry.coerceTo && text[keys[0]]) value = coerce(value, entry.coerceTo);
 
             if (value === null && entry.nullable) {
@@ -261,12 +289,13 @@ function runRules(req, sources, compiled, options = {}) {
             }
 
             const present = rules.required(value);
+            const isEmpty = value === null || (!present && typeof value === 'string' && entry.skipsEmptyText);
             let failure = null;
             if (!present && entry.required) {
                 failure = buildMessage(field, entry.field, { name: 'required' }, value, options);
-            } else if (present || (value !== null && typeof value === 'object')) {
+            } else if (present || (value !== null && typeof value === 'object') || (isEmpty && inList)) {
                 // Empty strings count as "not filled in", but [] and {} still have to follow the rules.
-                const context = { data, field, req };
+                const context = { data, field, req, isList: entry.isList };
                 for (const rule of entry.rules) {
                     if (rule.name === 'custom') {
                         // A custom function returns true, or a message explaining the problem.
@@ -280,7 +309,8 @@ function runRules(req, sources, compiled, options = {}) {
             }
 
             if (failure) errors[field] = [failure];
-            else if (value !== undefined) {
+            else if (value === undefined || (isEmpty && !inList)) writeParents(validated, keys, data);
+            else {
                 // When nested fields have rules of their own, only those fields are copied. Copying the
                 // whole object would let undeclared keys through.
                 const container = entry.hasChildren && typeof value === 'object' && value !== null;

@@ -19,7 +19,8 @@ function fieldSchema(entry) {
     else if (names.has('array')) schema.type = 'array';
     else if (names.has('object')) schema.type = 'object';
     else schema.type = 'string';
-    if (entry.isFile) schema.format = 'binary';
+    if (entry.isFile && schema.type === 'array') schema.items = { type: 'string', format: 'binary' };
+    else if (entry.isFile) schema.format = 'binary';
 
     const isNumber = schema.type === 'integer' || schema.type === 'number';
     const suffix = { string: 'Length', array: 'Items' }[schema.type];
@@ -94,7 +95,8 @@ function rulesToSchema(rules) {
             if (![].concat(node.type).includes('object')) node.type = 'object';
             node.properties = node.properties || {};
             node.properties[key] = node.properties[key] || fresh;
-            if (isLast && entry.required) node.required = [...(node.required || []), key];
+            // An object with a required field is required itself, but a list may be left out or empty.
+            if (entry.required && !entry.keys.includes('*', i) && !(node.required || []).includes(key)) node.required = [...(node.required || []), key];
             node = node.properties[key];
         });
     }

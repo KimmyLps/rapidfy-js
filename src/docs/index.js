@@ -56,6 +56,7 @@ function createDocs(app, options = {}) {
         return cached.spec;
     };
 
+    app._getSpec = getSpec;
     app.get(specPath, { hidden: true }, ...guards, (req, res) => res.json(getSpec()));
 
     app.get(docsPath, { hidden: true }, ...guards, (req, res) => {
