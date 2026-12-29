@@ -1,17 +1,11 @@
 'use strict';
 
 const handleError = require('../core/ErrorHandler');
+const givenHeaders = require('../utils/given-headers');
 
 const MAX_BODY = 2 ** 20;
 // Belong to one connection or are written anew for every answer.
 const NOT_KEPT = new Set(['connection', 'content-length', 'date', 'keep-alive', 'transfer-encoding']);
-
-/** Headers given to writeHead(): an object, a list of pairs, or a flat list. */
-function headerEntries(headers) {
-    if (!Array.isArray(headers)) return Object.entries(headers);
-    if (Array.isArray(headers[0])) return headers;
-    return headers.flatMap((name, i) => (i % 2 ? [] : [[name, headers[i + 1]]]));
-}
 
 /**
  * Records what is sent through a response. The end of the answer waits for `onEnd`, so that a client that has
@@ -28,15 +22,10 @@ function recordAnswer(req, res, onEnd) {
     let ended = false;
 
     /** Must run before the headers go out, because other middleware such as compress() changes them then. */
-    function readHead(status = res.statusCode, given = []) {
+    function readHead(status = res.statusCode, given = new Map()) {
         if (head) return;
         const headers = new Map(Object.entries(res.getHeaders()).filter(([name, value]) => String(before[name]) !== String(value)));
-        const added = new Map();
-        for (const [name, value] of given) {
-            const key = String(name).toLowerCase();
-            added.set(key, added.has(key) ? [].concat(added.get(key), value) : value);
-        }
-        head = { status, headers: [...new Map([...headers, ...added])].filter(([name]) => !NOT_KEPT.has(name)) };
+        head = { status, headers: [...new Map([...headers, ...given])].filter(([name]) => !NOT_KEPT.has(name)) };
     }
 
     function keep(chunk, encoding) {
@@ -48,8 +37,7 @@ function recordAnswer(req, res, onEnd) {
     }
 
     res.writeHead = function writeHead(status, ...args) {
-        const headers = args.find((arg) => arg && typeof arg === 'object');
-        readHead(status, headers ? headerEntries(headers) : []);
+        readHead(status, givenHeaders(args));
         return original.writeHead.call(res, status, ...args);
     };
 
