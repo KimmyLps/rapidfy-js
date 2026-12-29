@@ -1,6 +1,7 @@
 'use strict';
 
 const { randomUUID } = require('crypto');
+const RoomCounts = require('./RoomCounts');
 
 /** How long close() waits for messages that are still on their way to the broker. */
 const FLUSH_TIMEOUT = 1000;
@@ -34,6 +35,8 @@ class SocketHub {
         this._broker = null;
         this._brokerFailed = false;
         this._publishing = new Set();
+        this._counts = new RoomCounts(this._id, (header) => this._send(header), this._rooms, (rooms) => this._reportCounts(rooms));
+        this._onCount = [];
     }
 
     /** Number of open connections. */
@@ -43,6 +46,37 @@ class SocketHub {
 
     [Symbol.iterator]() {
         return this._connections.values();
+    }
+
+    /**
+     * Number of connections in a room, with use() those of all processes together. Changes in other
+     * processes arrive a moment later; one that crashed counts for up to 20 seconds.
+     */
+    count(room) {
+        const members = this._rooms.get(toRoom(room));
+        return (members ? members.size : 0) + this._counts.count(toRoom(room));
+    }
+
+    /**
+     * Runs shortly after the number of connections in a room changed, in any process: (room, count).
+     * Every process runs its own callbacks, so tell only the clients of this one: app.sockets.in(room).
+     */
+    onCount(callback) {
+        if (typeof callback !== 'function') throw new TypeError('onCount() needs a function');
+        this._onCount.push(callback);
+        return this;
+    }
+
+    async _reportCounts(rooms) {
+        for (const room of rooms) {
+            for (const callback of this._onCount) {
+                try {
+                    await callback(room, this.count(room));
+                } catch (err) {
+                    if (this._app.settings.logErrors !== false) console.error('[RapidfyJS] sockets.onCount() failed:', err);
+                }
+            }
+        }
     }
 
     /** Connections in a room. */
@@ -68,8 +102,10 @@ class SocketHub {
         let unsubscribe;
         app.onStart(async () => {
             unsubscribe = await broker.subscribe((message) => this._receive(message), (err) => this._reportBroker(err));
+            this._counts.start();
         });
         app.onClose(async () => {
+            this._counts.stop();
             let timer;
             const expired = new Promise((resolve) => { timer = setTimeout(resolve, FLUSH_TIMEOUT); });
             await Promise.race([Promise.all(this._publishing), expired]);
@@ -103,9 +139,15 @@ class SocketHub {
 
     _publish(room, { payload, binary }) {
         if (typeof room !== 'string') throw new TypeError('The name of a room must be a text or a number');
-        const header = Buffer.from(`${JSON.stringify({ from: this._id, room, binary })}\n`);
+        this._counts.flush(); // Whoever reads "Ann joined" should count Ann already.
+        this._send({ type: 'broadcast', room, binary }, payload);
+    }
+
+    /** Sends a message to the other processes: a line of JSON, then the payload. */
+    _send(header, payload = '') {
+        const line = Buffer.from(`${JSON.stringify({ from: this._id, ...header })}\n`);
         // Copied right here, so the caller may change the bytes afterwards.
-        const message = Buffer.concat([header, toBuffer(payload)]);
+        const message = Buffer.concat([line, toBuffer(payload)]);
         const sending = (async () => this._broker.publish(message))()
             .catch((err) => this._reportBroker(err))
             .finally(() => this._publishing.delete(sending));
@@ -122,13 +164,21 @@ class SocketHub {
         } catch {
             header = null;
         }
-        if (end === -1 || !header || typeof header.room !== 'string') {
+        if (end === -1 || !header || typeof header.type !== 'string') {
             this._reportBroker(new Error('Received a message that is not from RapidfyJS. Does another program use the same channel?'));
             return;
         }
         this._brokerFailed = false;
         if (header.from === this._id) return;
-        this._deliver(header.room, { payload: message.subarray(end + 1), binary: header.binary === true });
+        if (header.type === 'broadcast') {
+            this._deliver(header.room, { payload: message.subarray(end + 1), binary: header.binary === true });
+        } else if (['rooms', 'alive', 'ask', 'bye'].includes(header.type)) {
+            try {
+                this._counts.receive(header);
+            } catch (err) {
+                this._reportBroker(err); // A list in a form that only another version understands.
+            }
+        } // Anything else comes from a newer version, while servers are being updated.
     }
 
     /** Clients of this process still get their messages, so a failure is reported once until it is over. */
@@ -143,6 +193,7 @@ class SocketHub {
     _join(room, connection) {
         if (!this._rooms.has(room)) this._rooms.set(room, new Set());
         this._rooms.get(room).add(connection);
+        this._counts.change(room);
     }
 
     _leave(room, connection) {
@@ -150,6 +201,7 @@ class SocketHub {
         if (!members) return;
         members.delete(connection);
         if (members.size === 0) this._rooms.delete(room);
+        this._counts.change(room);
     }
 
     /** Says goodbye to every client and waits for their onClose callbacks, but no longer than `timeout`. */

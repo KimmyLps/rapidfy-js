@@ -5,6 +5,7 @@ const net = require('net');
 const { WebSocket, WebSocketServer } = require('ws');
 const rapidfyJs = require('..');
 const { isWebSocketRequest, replayWithoutUpgrade } = require('../src/websocket/upgrade');
+const RoomCounts = require('../src/websocket/RoomCounts');
 const { start, stopAll } = require('./helpers');
 
 const clients = [];
@@ -224,6 +225,7 @@ describe('several processes', () => {
         const app = createRooms(bus, { logErrors: true });
         const client = await connect(await start(app), '/1');
         const { publish } = bus;
+        await new Promise((resolve) => { setTimeout(resolve, 60); }); // The messages of the start are through.
         for (const broken of [async () => { throw new Error('down'); }, () => { throw new Error('down'); }]) {
             bus.publish = broken;
             expect(app.sockets.broadcast(1, 'a')).toBe(1);
@@ -238,25 +240,173 @@ describe('several processes', () => {
         const [[onMessage, onError]] = bus.listeners;
         onError(new Error('down again'));
         expect(log).toHaveBeenCalledTimes(2);
-        for (const text of ['', 'hello', 'null\n', '{}\n', '{"room":1}\n']) onMessage(Buffer.from(text));
+        for (const text of ['', 'hello', 'null\n', '{}\n', '{"type":1}\n', '{"type":"from a newer version"}\n', '{"type":"rooms","all":[1]}\n']) onMessage(Buffer.from(text));
         app.sockets.broadcast(1, 'still here');
         expect(await client.next()).toBe('still here');
+    });
+
+    test('people are counted in all processes, and are gone when their process closes', async () => {
+        const bus = createBus();
+        const [first, second] = [createRooms(bus), createRooms(bus)];
+        const servers = await Promise.all([first, second].map(start));
+        const counted = async (app, expected) => {
+            for (let i = 0; i < 200 && app.sockets.count(1) !== expected; i++) await new Promise((resolve) => { setTimeout(resolve, 5); });
+            expect(app.sockets.count(1)).toBe(expected);
+        };
+        const [a] = await Promise.all([connect(servers[0], '/1'), connect(servers[0], '/1'), connect(servers[1], '/1'), connect(servers[1], '/2')]);
+        await Promise.all([counted(first, 3), counted(second, 3)]);
+        expect([first.sockets.count(2), first.sockets.count('3'), first.sockets.in(1).length]).toEqual([1, 0, 2]);
+
+        const late = createRooms(bus);
+        await start(late);
+        await counted(late, 3);
+        a.close();
+        await Promise.all([first, second, late].map((app) => counted(app, 2)));
+        await first.close();
+        await Promise.all([second, late].map((app) => counted(app, 1)));
+    });
+
+    test('a message about someone who joined arrives after they are counted', async () => {
+        const bus = createBus();
+        const [first, second] = [createRooms(bus), createRooms(bus)];
+        first.ws('/join/:room', (socket, req) => { first.sockets.broadcast(socket.join(req.params.room).req.params.room, 'joined'); });
+        const servers = await Promise.all([first, second].map(start));
+        const client = await connect(servers[1], '/1');
+        const seen = [];
+        const { _deliver: deliver } = second.sockets;
+        second.sockets._deliver = function (...args) {
+            seen.push(this.count(1));
+            return deliver.apply(this, args);
+        };
+        await new Promise((resolve) => { setTimeout(resolve, 60); });
+        await connect(servers[0], '/join/1');
+        expect(await client.next()).toBe('joined');
+        expect(seen).toEqual([2]);
+    });
+
+    test('onCount() reports changes in every process, and survives a callback that fails', async () => {
+        const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const bus = createBus();
+        const apps = [createRooms(bus, { logErrors: true }), createRooms(bus)];
+        const reports = [[], []];
+        apps[0].sockets.onCount(async () => { throw new Error('broken'); });
+        apps.forEach((app, i) => app.sockets.onCount((...args) => reports[i].push(args)));
+        const servers = await Promise.all(apps.map(start));
+        const until = async (check) => { while (!check()) await new Promise((resolve) => { setTimeout(resolve, 5); }); };
+
+        const [a] = await Promise.all(servers.flatMap((server) => [connect(server, '/1'), connect(server, '/1')]));
+        await until(() => reports.every((list) => list.length > 0 && list.at(-1)[1] === 4));
+        a.close();
+        await until(() => reports.every((list) => list.at(-1)[1] === 3));
+        expect(reports.flat().every(([room]) => room === '1')).toBe(true);
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('onCount() failed'), expect.any(Error));
+        await apps[0].close();
+        await until(() => reports[1].at(-1)[1] === 2);
+
+        const alone = create();
+        expect(() => alone.sockets.onCount()).toThrow('needs a function');
+        const counts = [];
+        alone.sockets.onCount((room, count) => counts.push(count));
+        alone.ws('/', (socket) => { socket.join('x'); });
+        const client = await connect(await start(alone), '/');
+        await until(() => counts.length === 1);
+        client.close();
+        await until(() => counts.length === 2);
+        expect(counts).toEqual([1, 0]);
+    });
+
+    describe('counts', () => {
+        beforeEach(() => jest.useFakeTimers());
+        afterEach(() => jest.useRealTimers());
+
+        /** Processes that hear each other, except while `offline` contains one of them. */
+        function createCounts(...ids) {
+            const offline = new Set();
+            const sent = [];
+            const all = new Map();
+            for (const id of ids) {
+                const rooms = new Map();
+                const counts = new RoomCounts(id, (header) => {
+                    if (offline.has(id)) return;
+                    const text = JSON.stringify({ from: id, ...header });
+                    sent.push(JSON.parse(text));
+                    for (const [other, { counts: target }] of all) if (other !== id && !offline.has(other)) target.receive(JSON.parse(text));
+                }, rooms, () => {});
+                all.set(id, {
+                    counts,
+                    set(room, size) {
+                        rooms.set(room, { size });
+                        counts.change(room);
+                        jest.advanceTimersByTime(1);
+                    },
+                });
+            }
+            for (const { counts } of all.values()) counts.start();
+            jest.advanceTimersByTime(100);
+            return { offline, sent, processes: [...all.values()] };
+        }
+
+        test('a missed change is noticed and fetched again', () => {
+            const { offline, sent, processes: [a, b] } = createCounts('a', 'b');
+            a.set('__proto__', 2);
+            expect(b.counts.count('__proto__')).toBe(2);
+            offline.add('b');
+            a.set('x', 1);
+            offline.clear();
+            a.set('y', 1);
+            jest.advanceTimersByTime(100);
+            expect(['x', 'y', '__proto__'].map((room) => b.counts.count(room))).toEqual([1, 1, 2]);
+
+            offline.add('b');
+            a.set('x', 5);
+            offline.clear();
+            jest.advanceTimersByTime(5100); // Nothing else happens, so the sign of life has to show it.
+            expect(b.counts.count('x')).toBe(5);
+
+            sent.length = 0;
+            jest.advanceTimersByTime(60000);
+            expect(new Set(sent.map(({ type }) => type))).toEqual(new Set(['alive']));
+        });
+
+        test('a process that crashed is forgotten, and one that returns is counted again', () => {
+            const { offline, processes: [a, b, c] } = createCounts('a', 'b', 'c');
+            a.set('x', 3);
+            b.set('x', 1);
+            offline.add('a');
+            jest.advanceTimersByTime(9000);
+            expect(c.counts.count('x')).toBe(4);
+            jest.advanceTimersByTime(11001);
+            expect(c.counts.count('x')).toBe(1);
+            offline.clear();
+            jest.advanceTimersByTime(5100);
+            expect([a, b, c].map(({ counts }) => counts.count('x'))).toEqual([1, 3, 4]);
+        });
+
+        test('processes that ask together get one answer', () => {
+            const { sent, processes: [a] } = createCounts('a', 'b');
+            sent.length = 0;
+            for (const from of ['c', 'd', 'e']) a.counts.receive({ type: 'ask', from });
+            a.counts.receive({ type: 'ask', from: 'c', to: 'b' });
+            jest.advanceTimersByTime(100);
+            expect(sent.filter(({ from }) => from === 'a')).toHaveLength(1);
+        });
     });
 
     test('closing sends the last messages, then stops listening, and the application can start again', async () => {
         const bus = createBus();
         const { publish } = bus;
-        let arrived = 0;
+        const arrived = [];
         bus.publish = async (message) => {
             await new Promise((resolve) => { setTimeout(resolve, 50); });
             await publish(message);
-            arrived++;
+            arrived.push(JSON.parse(message.toString().split('\n')[0]).type);
         };
         const app = createRooms(bus);
         app.ws('/bye/:room', (socket) => { socket.onClose(() => app.sockets.broadcast('news', 'left')); });
         await connect(await start(app), '/bye/1');
         await app.close();
-        expect([arrived, bus.listeners.size]).toEqual([1, 0]);
+        expect(arrived).toEqual(expect.arrayContaining(['broadcast', 'bye']));
+        expect(bus.listeners.size).toBe(0);
         await start(app);
         expect(bus.listeners.size).toBe(1);
     });
