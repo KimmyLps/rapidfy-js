@@ -43,7 +43,7 @@ function toComparable(segments) {
     return `/${segments.map((s) => s.replace(/\//g, '%2F')).join('/')}`;
 }
 
-const escapeText = (text) => text.replace(/\./g, '\\.');
+const escapeText = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
 
 /**
  * The part of a pattern that reads one parameter or "*".
