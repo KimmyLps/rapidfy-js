@@ -48,6 +48,14 @@ import IORedis = require('ioredis');
 app.use(rapidfyJs.rateLimit({ store: rapidfyJs.redisStore(createClient()), passOnStoreError: true }));
 app.use(rapidfyJs.rateLimit({ store: rapidfyJs.redisStore(new IORedis.Redis(), { prefix: 'a:', timeout: 500 }) }));
 
+const cache = rapidfyJs.cache({ store: rapidfyJs.redisCache(createClient(), { prefix: 'a:' }), expiresIn: '10m', maxSize: '2mb' });
+app.get('/products/:id', cache.route({ expiresIn: 60, groups: (req) => ['products', req.params.id], user: false }), (req, res) => res.json(req.params.id));
+app.get('/orders', cache.route({ groups: 'orders', user: (req) => req.user.sub, key: (req) => req.get('accept-language') }), (req, res) => res.json(null));
+cache.clear('products', 7).then(() => cache.clearAll());
+rapidfyJs.cache({ store: rapidfyJs.redisCache(new IORedis.Redis()) }).route();
+rapidfyJs.cache({ store: rapidfyJs.memoryCache({ maxSize: '10mb' }) });
+// @ts-expect-error Unknown option.
+cache.route({ ttl: 5 });
 
 const sessions = rapidfyJs.auth({ secret: 'a', sessions: { store: rapidfyJs.redisSessions(createClient(), { prefix: 'a:' }), expiresIn: '7d', reuseWindow: 5, instantLogout: false } });
 rapidfyJs.auth({ secret: 'a', sessions: { store: rapidfyJs.redisSessions(new IORedis.Redis()) } });

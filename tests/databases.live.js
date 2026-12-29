@@ -501,3 +501,76 @@ for (const type of Object.keys(SERVERS)) describe(`observe() with ${type}`, () =
         }
     });
 });
+
+for (const [driver, open] of Object.entries(REDIS)) describe(`cache with ${driver}`, () => {
+    let first;
+    let second;
+    before(async () => { [first, second] = [await open(), await open()]; });
+    after(() => Promise.all([first.close(), second.close()]));
+
+    /** Two servers with a Redis client each. `get(i)` asks one of them and gives [X-Cache, body]. */
+    async function serve(options, prefix) {
+        await first.admin('FLUSHDB');
+        const caches = [first, second].map(({ client }) => rapidfyJs.cache({ store: rapidfyJs.redisCache(client, { prefix }) }));
+        let runs = 0;
+        const servers = await Promise.all(caches.map((cache) => {
+            const app = rapidfyJs({ logErrors: false });
+            app.get('/:id', cache.route(options), (req, res) => res.send(`สวัสดี ${++runs}`));
+            return start(app);
+        }));
+        return {
+            caches,
+            async get(i, path = '/1') {
+                // As behind a proxy, both servers see the same host.
+                const answer = await servers[i].raw(`GET ${path} HTTP/1.1\r\nHost: shop.example\r\nConnection: close\r\n\r\n`);
+                const result = [/^x-cache: (\w+)/im.exec(answer)[1], answer.split('\r\n\r\n')[1]];
+                await sleep(20); // The answer is kept after it was sent.
+                return result;
+            },
+        };
+    }
+
+    test('two servers share answers and clear them together', async () => {
+        try {
+            const { caches, get } = await serve({ groups: (req) => ['items', `item:${req.params.id}`] });
+            assert.deepEqual(await get(0), ['MISS', 'สวัสดี 1']);
+            assert.deepEqual(await get(1), ['HIT', 'สวัสดี 1']);
+            await get(1, '/2');
+            await caches[1].clear('item:1');
+            assert.deepEqual(await get(0), ['MISS', 'สวัสดี 3']);
+            assert.deepEqual(await get(0, '/2'), ['HIT', 'สวัสดี 2']);
+            await caches[0].clear('items');
+            assert.equal((await get(1))[0], 'MISS');
+            await caches[0].clearAll();
+            assert.equal((await get(1))[0], 'MISS');
+        } finally {
+            await stopAll();
+        }
+    });
+
+    test('answers do not come back when Redis loses a group', async () => {
+        try {
+            const { get } = await serve({ groups: 'items' }, 'shop:');
+            await get(0);
+            assert.equal((await get(0))[0], 'HIT');
+            assert.equal(await first.admin('DEL', 'shop:group:in:items'), 1);
+            assert.equal((await get(0))[0], 'MISS');
+        } finally {
+            await stopAll();
+        }
+    });
+
+    test('answers expire, and everything in Redis has an end', async () => {
+        try {
+            const { get } = await serve({ expiresIn: 1, groups: 'items' });
+            await get(0);
+            const keys = await first.admin('KEYS', '*');
+            assert.equal(keys.length, 3);
+            for (const key of keys) assert.ok(await first.admin('PTTL', key) > 0, key);
+            await sleep(1000);
+            assert.equal((await get(1))[0], 'MISS');
+        } finally {
+            await stopAll();
+        }
+    });
+});
