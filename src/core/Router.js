@@ -2,6 +2,7 @@
 
 const { compilePath, joinPaths } = require('./path-pattern');
 const { compileSchema, createSchemaValidator } = require('./route-schema');
+const { assertTimeout } = require('./cancellation');
 const createSocketLayers = require('../websocket/route');
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
@@ -47,6 +48,7 @@ class RouterClass {
         const where = `${method} ${path}`;
         const handlers = [...args];
         const options = isOptions(handlers[0]) ? handlers.shift() : {};
+        assertTimeout(options.timeout, where);
         const schema = options.schema ? compileSchema(options.schema, where) : null;
         const functions = assertHandlers(handlers, where);
         if (schema) functions.unshift(createSchemaValidator(schema));

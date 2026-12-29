@@ -11,6 +11,23 @@
 - Rooms with a number and with the same number as text are one room.
 - An error answer to a request without a body no longer closes the connection.
 
+### Added since 2.0.0-beta.2
+
+- TypeScript works out the type of `req.valid` from the rules of a route's `schema`, also for WebSocket routes and `req.validate()`. `Infer` and `InferSchema` give those types a name. This needs TypeScript 5.3 or newer.
+- `app.client('public/api.js')` and `npx rapidfy-js client` write a client for web pages, with types for the paths, parameters, bodies and described answers of all routes.
+- Time limits: the `timeout` option of the application and of routes answers 503, and `req.signal` stops the work, also when the client leaves.
+- `idempotency()` runs a request such as a payment only once, however often it is sent, and `redisIdempotency()` shares that between servers.
+- `cors()` allows the `Idempotency-Key` header by default.
+- Traces, metrics and logs: `app.observe()` sends OpenTelemetry traces with the database queries and `fetch()` calls of each request, serves metrics for Prometheus, and writes logs that name their request. With `req.trace()`, `req.log` and `app.metrics` you add your own.
+
+### Changed since 2.0.0-beta.2
+
+- `in:a,b` accepts one value only. Before, a client could also send a list, such as `?status=a&status=b`. For a list, write `array|in:a,b`.
+- Optional fields that were left empty are not in `req.valid`: an empty text for `integer`, `numeric`, `boolean`, `object`, `file` and `in`, and `null` without the `nullable` rule. In a list, such an entry is refused.
+- Lists in `req.valid` keep an entry that has none of the declared fields, as `{}`. Before, it was missing.
+- With `array|file`, a single file also arrives as a list.
+- The documentation marks an object as required when one of its fields is.
+
 ### Security fixes
 
 - A single `GET //` request no longer crashes the process.

@@ -98,7 +98,7 @@ test('a confirmed field documents the confirmation it needs', () => {
     const { properties, required } = rulesToSchema({ 'user.password': 'required|string|min:8|confirmed', pin: 'confirmed' });
     const password = { type: 'string', minLength: 8 };
     expect(properties.user).toEqual({ type: 'object', properties: { password, password_confirmation: password }, required: ['password', 'password_confirmation'] });
-    expect([Object.keys(properties).sort(), required]).toEqual([['pin', 'pin_confirmation', 'user'], undefined]);
+    expect([Object.keys(properties).sort(), required]).toEqual([['pin', 'pin_confirmation', 'user'], ['user']]);
     const own = rulesToSchema({ pin_confirmation: 'required|string|size:4', pin: 'required|confirmed' });
     expect(own.properties.pin_confirmation).toEqual({ type: 'string', minLength: 4, maxLength: 4 });
     expect(own.required.sort()).toEqual(['pin', 'pin_confirmation']);

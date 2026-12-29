@@ -3,6 +3,7 @@
 const { IncomingMessage } = require('http');
 const net = require('net');
 const { parseCookies, unsign } = require('../utils/cookies');
+const { createSignal } = require('./cancellation');
 const validateRequest = require('./Validator');
 
 /** Turns URLSearchParams into an object. A repeated key becomes an array. */
@@ -117,9 +118,13 @@ lazy(Request.prototype, 'protocol', (req) => {
     if (forwarded === 'https' || forwarded === 'http') return forwarded;
     return req.socket.encrypted ? 'https' : 'http';
 });
+/** An AbortSignal for the work of this request: aborted when the client leaves or the time limit is over. */
+lazy(Request.prototype, 'signal', createSignal);
 
 Request.prototype.settings = {};
 /** Whether the client asks for a WebSocket connection. */
 Request.prototype.isWebSocket = false;
+/** Set by app.observe(). */
+Request.prototype._observation = undefined;
 
 module.exports = { Request, toObject };

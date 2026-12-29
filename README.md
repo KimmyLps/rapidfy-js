@@ -30,13 +30,16 @@ A request with a missing name gets a 400 answer that says so, and `/docs` shows 
 * [Validation](#validation)
 * [Login and roles](#login-and-roles)
 * [API documentation](#api-documentation)
+* [Typed client](#typed-client)
 * [WebSocket](#websocket)
 * [Plugins](#plugins)
+* [Time limits and repeated requests](#time-limits-and-repeated-requests)
 * [Cache](#cache)
 * [Requests and responses](#requests-and-responses)
 * [File uploads](#file-uploads)
 * [Errors](#errors)
 * [Databases](#databases)
+* [Traces, metrics and logs](#traces-metrics-and-logs)
 * [Going to production](#going-to-production)
 
 Upgrading from 1.x? Read the [changelog](CHANGELOG.md) first.
@@ -55,7 +58,7 @@ Or add it to an existing one:
 npm install rapidfy-js
 ```
 
-TypeScript types are included, and names in a path such as `/users/:id` are checked in `req.params`.
+TypeScript types are included (TypeScript 5.3 or newer). Names in a path such as `/users/:id` are checked in `req.params`, and `req.valid` gets its [types from the rules](#types-from-the-rules).
 
 ## Routing
 
@@ -103,6 +106,7 @@ app.use((req, res, next) => { req.startedAt = Date.now(); next(); });
 | `compress()` | Compresses responses with Brotli or gzip | `threshold` (`'1kb'`) |
 | `cache().route()` | Keeps the answers of routes | See [Cache](#cache) |
 | `logger()` | Logs requests | `format` (`dev`, `short`, `tiny`, `combined`, `json`), `stream`, `skip` |
+| `idempotency()` | Runs a request only once, however often it is sent | See [Repeated requests](#repeated-requests) |
 | `requestId()` | Adds an id in `req.id` and `X-Request-Id` | `header`, `trustHeader` |
 
 `rateLimit()` counts in the memory of one process. If you run several, let them count together in Redis, with a client of the [`redis`](https://www.npmjs.com/package/redis) or [`ioredis`](https://www.npmjs.com/package/ioredis) package:
@@ -141,6 +145,8 @@ app.post('/orders', {
 }, createOrder);
 ```
 
+Optional fields that were left empty, such as `?page=` for an `integer` or `null` without `nullable`, are not in `req.valid`. A list of choices needs both rules: `array|in:a,b`.
+
 To handle the result yourself, call `req.validate()` in a handler:
 
 ```javascript
@@ -170,6 +176,32 @@ Add your own rules, or switch the messages to Thai:
 rapidfyJs.addRule('slug', (value) => /^[a-z0-9-]+$/.test(value), '{field} may only contain a-z, 0-9 and "-".');
 const app = rapidfyJs({ locale: 'th' }); // กรุณาระบุ Name
 ```
+
+### Types from the rules
+
+TypeScript reads the rules, so you do not write the types a second time:
+
+```typescript
+app.post('/orders', {
+  schema: {
+    query: { notify: 'boolean' },
+    body: { 'customer.email': 'required|email', kind: 'required|in:gift,normal', 'items.*.quantity': 'required|integer' },
+  },
+}, (req, res) => {
+  req.valid.query.notify;  // boolean | undefined
+  req.valid.body;          // { customer: { email: string }; kind: 'gift' | 'normal'; items?: { quantity: number }[] }
+  req.valid.body.knid;     // Error: no such field
+});
+```
+
+It works the same in `app.ws()` and `req.validate()`. If the rules are in a constant, add `as const`. `Infer` gives the type a name:
+
+```typescript
+const orderRules = { id: 'required|integer', note: 'nullable|string' } as const;
+type Order = rapidfyJs.Infer<typeof orderRules>; // { id: number; note?: string | null }
+```
+
+Fields without a rule for their type, such as `required` alone or only a function, are `any`. A `file` field is one file or a list, because a client can send several; with `array|file` it is always a list.
 
 ## Login and roles
 
@@ -292,6 +324,44 @@ app.delete('/orders/:id', {
 
 `security` describes a route; it does not protect it. Add middleware for that, like `auth.requireLogin` above. Set `hidden: true` to leave a route out. If you prefer Swagger UI, pass `ui: 'swagger'`.
 
+## Typed client
+
+Web pages can call the API with functions that know every route. `app.client()` writes them from your routes when the application starts:
+
+```javascript
+app.client('public/api.js'); // And its types: public/api.d.ts
+```
+
+```javascript
+import { createClient, ApiError } from './api.js';
+
+const api = createClient();
+const { data } = await api.get('/orders', { query: { status: 'open' } });
+await api.delete('/orders/:id', { params: { id: 7 } });
+
+try {
+  await api.post('/orders', { body: { items: [] } });
+} catch (err) {
+  if (err instanceof ApiError) console.log(err.status, err.errors); // 400 { 'customer.email': ['Customer email is required.'] }
+}
+```
+
+The editor completes paths and fields, also in JavaScript, and TypeScript refuses a wrong one. The file needs no other package and no build step: `<script type="module">` can import it. If your pages have their own project, write it there, e.g. `app.client('../web/src/api.js')`.
+
+* The answer has a type if the route describes it: `responses: { 200: { schema: { 'data.*.id': 'required|integer' } } }`. Otherwise it is `any`. The description is not compared with what the handler sends.
+* Fields that take files accept a `File` or `Blob`, and the client then sends a form. You can also pass a `FormData`.
+* Commit both files, or write them before you deploy: nothing is written when `NODE_ENV=production`. Routes with `hidden: true` are left out.
+* Without access to the code, use the address or a copy of the OpenAPI document: `npx rapidfy-js client http://localhost:3000/openapi.json src/api.js`.
+
+| Option of `createClient()` | |
+| --- | --- |
+| `baseUrl` | Address of the API; by default the site of the page. Another site needs [`cors()`](#middleware) |
+| `headers` | An object, or a function for values that change: ``() => ({ authorization: `Bearer ${token}` })`` |
+| `credentials` | `'include'` sends cookies to another site |
+| `fetch` | Your own function in place of `fetch()`, e.g. to refresh a login and try again |
+
+Each call also takes `headers` and `signal`, e.g. `signal: AbortSignal.timeout(5000)`. `Input<'post', '/orders'>` and `Output<'post', '/orders'>` are the types of a route.
+
 ## WebSocket
 
 `app.ws()` opens connections that stay open, for chats, games and live pages. Try `node examples/chat`.
@@ -403,6 +473,70 @@ app.register(require('rapidfy-plugin-mailer'), { from: 'shop@example.com' });
 * A plugin can also be just a function: `app.register((app, options) => { ... })`.
 * To publish one on npm, call it `rapidfy-plugin-<name>` and list `rapidfy-js` in its `peerDependencies`.
 
+## Time limits and repeated requests
+
+### Time limits
+
+A slow database or service should not keep visitors waiting forever. Set a limit for the application, and another one for routes that need it:
+
+```javascript
+const app = rapidfyJs({ timeout: 30_000 });          // Milliseconds; no limit by default
+
+app.get('/rates', { timeout: 3000 }, async (req, res) => {
+  const response = await fetch('https://example.com/rates', { signal: req.signal });
+  res.json(await response.json());
+});
+app.post('/import', { timeout: 0 }, importEverything); // No limit
+```
+
+After the limit the client gets status 503, through your [error handlers](#errors) if you have any. The limit covers everything until the answer starts, including middleware and reading the body, so give routes with large uploads more time. Downloads and live updates that have started are not cut off.
+
+JavaScript cannot stop a running function from outside. `req.signal` is an [`AbortSignal`](https://nodejs.org/api/globals.html#class-abortsignal) that tells it to stop, when the time is over and also when the client leaves. Pass it to `fetch()` and everything else that takes a `signal`, and check it in long loops with `req.signal.throwIfAborted()`. Work that ignores it continues, but its answer is dropped.
+
+### Repeated requests
+
+People click "Pay" twice, and apps send a request again when the connection breaks. `idempotency()` makes sure that the work is done once:
+
+```javascript
+app.post('/payments', auth.requireLogin, rapidfyJs.idempotency({
+  store: rapidfyJs.redisIdempotency(redis),
+}), async (req, res) => {
+  const payment = await charge(req.body, { idempotencyKey: req.idempotencyKey });
+  res.status(201).json(payment);
+});
+```
+
+The client creates a random key for every operation, and sends the same key when it tries again:
+
+```javascript
+const key = crypto.randomUUID(); // Once per payment, not once per click
+await fetch('/payments', { method: 'POST', headers: { 'Idempotency-Key': key, 'Content-Type': 'application/json' }, body });
+```
+
+| The request comes again | Answer |
+| --- | --- |
+| After the first one was answered | The same answer, with the header `Idempotency-Replayed: true` |
+| While the first one is running | 409 with `Retry-After` |
+| With the same key but other data | 422 |
+| Without a key | 400 |
+
+| Option | |
+| --- | --- |
+| `store` | `redisIdempotency(client, { prefix, timeout })`. By default, answers are in the memory of one process and are lost when it stops |
+| `expiresIn` | How long answers are kept; `'24h'` by default |
+| `required` | With `false`, requests without a key run without protection |
+| `user` | Whose key it is, e.g. `(req) => req.session.userId`, so that nobody gets the answer of someone else. By default `req.user.sub` or `req.user.id`, or else the `Authorization` header |
+| `keepAnswer` | `(status, req) => boolean`, which answers are final. By default all except 4xx |
+
+* Put it after the login, which has to set `req.user`, and after the middleware that reads the body. If your login uses cookies and does not set `req.user`, pass `user`.
+* After a 4xx the request can run again with the same key, because a refusal should not have changed anything. After a 5xx, also that of a time limit, nobody knows how far the work got, so the client gets the same error again. It should check what happened before it tries with a new key.
+* If the client leaves, the work continues, so that the next try gets the answer. `req.signal` then only stops it at the time limit.
+* If the server crashes during the work, the key is free again after a minute, and the work can run a second time. Pass `req.idempotencyKey` on to your payment provider, as above, or save it in a `UNIQUE` column.
+* While the store does not answer, requests get status 503 and do not run.
+* Answers over 1 MB are not kept. Repeating such a request gives 409, and the work does not run again.
+
+For another database, pass a `store` with the methods `start`, `renew`, `save` and `release`; the TypeScript type `IdempotencyStore` describes them.
+
 ## Cache
 
 A route that asks the database for the same thing again and again can keep its answer. `clear()` removes answers by group when the data changes:
@@ -465,6 +599,7 @@ For another database, pass a `store` with the methods `get`, `set`, `versions` a
 | `req.bearerToken()`, `req.basicAuth()` | Credentials from the `Authorization` header, or `null` |
 | `req.ip`, `req.protocol`, `req.secure` | Connection; set `trustProxy` behind a proxy |
 | `req.get(name)`, `req.accepts('text/html')` | Headers |
+| `req.signal` | Tells slow work to stop; see [Time limits](#time-limits) |
 
 | Response | |
 | --- | --- |
@@ -562,12 +697,69 @@ await rapidfyJs.transaction(async (client) => {
 
 `rapidfyJs.db.health()` tells you which connections answer.
 
+## Traces, metrics and logs
+
+`app.observe()` shows what happens inside your application: which requests are slow, which step takes the time, and what was logged on the way. It needs no extra packages.
+
+```javascript
+app.observe({
+  service: 'shop',
+  traces: { endpoint: 'http://localhost:4318' },     // An OpenTelemetry collector
+  metrics: { guard: auth.requireRole('monitor') },   // For Prometheus, at /metrics
+  skip: (req) => req.url === '/health',              // Not in traces and logs
+});
+
+app.post('/orders', async (req, res) => {
+  const price = await req.trace('calculate price', () => calculatePrice(req.body));
+  req.log.info('Order created', { price });
+  res.status(201).json({ price });
+});
+```
+
+**Traces** show each request as a line of steps with their duration. SQL queries, MongoDB commands and calls with `fetch()` become steps by themselves; wrap anything else in `req.trace(name, fn)`. `fetch()` also passes the trace on, so that other services appear in it.
+
+* Spans go to `endpoint` as OTLP over HTTP with JSON, usually port 4318. Jaeger, Grafana Tempo and the OpenTelemetry Collector accept it. Without an endpoint nothing is sent, but logs still have trace ids.
+* Queries are sent without their values, and addresses without the part after `?`, because both can contain personal data. Traces and logs do contain the IP address of the visitor, and the full path.
+* `sampleRate: 0.1` sends one in ten traces. A caller that sends a `traceparent` header decides for its own trace; `trustHeader: false` ignores the header, for a service that strangers call directly.
+* Call `observe()` before `connectDB()` to see MongoDB commands. Queries only become steps inside a request or `app.trace()`.
+
+**Logs** are lines of JSON, or text when you look at them in a terminal. Each has the `trace_id` of its request, and `request_id` with `requestId()`. Every request also gets a line, so you do not need `logger()`, and errors with status 500 and above are logged here with their stack. In code that has no `req`, use `app.log`: it finds the running request.
+
+**Metrics** count requests by route and status, and measure database queries, `fetch()`, open WebSockets, memory, CPU and the event loop. Add your own:
+
+```javascript
+const orders = app.metrics.counter('orders_total', { help: 'Paid orders' });
+orders.add(1, { method: 'card' });   // Labels need few different values: no user ids
+```
+
+`/metrics` only exists if you set `metrics`; `metrics: true` opens it to everyone who can reach the server. If you run several processes, each has its own numbers.
+
+| | |
+| --- | --- |
+| `req.log.info(message, fields)`, also `debug`, `warn`, `error` | Writes a line. Pass an error as `fields` to log its stack |
+| `req.trace(name, attributes, fn)`, `app.trace(...)` | Times a step and returns the result of `fn`. `attributes` is optional. `fn` receives the span, with `span.set(name, value)` and `span.fail(err)` |
+| `req.traceId` | To find the request again, e.g. in an error message for the user |
+| `span.traceparent` | Header that passes the trace on, for HTTP clients other than `fetch()` |
+| `app.metrics.counter()`, `gauge()`, `histogram()` | `counter.add(n, labels)`, `gauge.set(n, labels)`, `histogram.record(n, labels)` |
+| `app.metrics.text()` | All metrics, to serve them on another port |
+
+| Option | |
+| --- | --- |
+| `service` | Name of the application in traces and logs |
+| `traces` | `endpoint`, `headers`, `sampleRate`, `trustHeader`; `false` turns them off |
+| `metrics` | `path` (`'/metrics'`), `guard` |
+| `logs` | `level` (`'info'`), `format` (`'json'` or `'text'`), `stream`, `requests: false` for no line per request; `false` turns them off |
+| `skip` | `(req) => boolean`, requests to leave out of traces and logs |
+
+The usual variables work too: `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`. Options win over them.
+
 ## Going to production
 
 ```javascript
 const app = rapidfyJs({
   trustProxy: 1,                              // One proxy, such as nginx, in front of the app
   cookieSecret: process.env.COOKIE_SECRET,    // For signed cookies
+  timeout: 30_000,                            // Answer 503 after 30 seconds
   etag: true,                                 // Answer 304 when a response has not changed
 });
 

@@ -1,17 +1,11 @@
 'use strict';
 
+const givenHeaders = require('../utils/given-headers');
 const { isFresh } = require('../utils/send-file');
 
 // Belong to one connection or are written anew for every answer.
 const NOT_KEPT = new Set(['age', 'connection', 'content-length', 'date', 'keep-alive', 'transfer-encoding', 'x-cache']);
 const CONDITIONS = ['if-none-match', 'if-modified-since'];
-
-/** Headers given to writeHead(): an object, a list of pairs, or a flat list. */
-function headerEntries(headers) {
-    if (!Array.isArray(headers)) return Object.entries(headers);
-    if (Array.isArray(headers[0])) return headers;
-    return headers.flatMap((name, i) => (i % 2 ? [] : [[name, headers[i + 1]]]));
-}
 
 /** Whether the visitor already has this answer. */
 function isKnown(req, headers) {
@@ -50,16 +44,10 @@ function recordAnswer(req, res, { maxSize, canKeep, onAnswer, onRefuse }) {
     }
 
     /** Must run before the headers go out, because other middleware such as compress() changes them then. */
-    function readHead(status = res.statusCode, given = []) {
+    function readHead(status = res.statusCode, given = new Map()) {
         if (headers) return;
         for (const [name, value] of conditions) req.headers[name] = value;
-        headers = new Map(Object.entries(res.getHeaders()));
-        const added = new Map();
-        for (const [name, value] of given) {
-            const key = String(name).toLowerCase();
-            added.set(key, added.has(key) ? [].concat(added.get(key), value) : value);
-        }
-        for (const [name, value] of added) headers.set(name, value);
+        headers = new Map([...Object.entries(res.getHeaders()), ...given]);
         if (canKeep(status, headers, before)) return;
         res.setHeader('X-Cache', 'BYPASS');
         refuse();
@@ -74,8 +62,7 @@ function recordAnswer(req, res, { maxSize, canKeep, onAnswer, onRefuse }) {
     }
 
     res.writeHead = function writeHead(status, ...args) {
-        const given = args.find((arg) => arg && typeof arg === 'object');
-        readHead(status, given ? headerEntries(given) : []);
+        readHead(status, givenHeaders(args));
         return original.writeHead.call(res, status, ...args);
     };
 

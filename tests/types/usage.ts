@@ -104,3 +104,27 @@ app.register(mailer, { from: 'a@b.com' }).register((target) => { target.get('/he
 // @ts-expect-error An option is missing.
 app.register(mailer, {});
 app.ready().then(() => app.hasPlugin('mailer'));
+
+app.observe({ service: 'shop', traces: { endpoint: 'http://localhost:4318', sampleRate: 0.1 }, metrics: { guard: auth.requireLogin }, logs: { level: 'debug' }, skip: (req) => req.pathname === '/health' });
+app.get('/price', async (req, res) => {
+    const price: number = await req.trace('price', { items: 2 }, async (span) => { span.set('currency', 'THB'); return 7; });
+    const same: string = app.trace('text', (span) => span.traceparent);
+    req.log.info('Price', { price, same });
+    req.log.error('Failed', new Error(req.traceId));
+    res.json(price);
+});
+app.metrics.counter('orders_total', { help: 'Orders' }).add(1, { method: 'card' });
+app.metrics.histogram('size', { buckets: [1, 2] }).record(1);
+app.metrics.onCollect(() => app.metrics.gauge('jobs').set(1)).text().then((text: string) => app.log.debug(text));
+// @ts-expect-error Unknown option.
+app.observe({ trace: true });
+// @ts-expect-error Unknown log level.
+app.observe({ logs: { level: 'loud' } });
+
+app.get('/report', { timeout: 5000 }, async (req, res) => { res.json(await (await fetch('https://a.com', { signal: req.signal })).json()); });
+app.post('/pay', rapidfyJs.idempotency({ expiresIn: '7d', user: (req) => req.user.id, keepAnswer: (status) => status < 400 }), (req, res) => { res.json(req.idempotencyKey?.length); });
+app.use(rapidfyJs.idempotency({ required: false, store: rapidfyJs.redisIdempotency(createClient(), { prefix: 'pay:' }) }));
+rapidfyJs.idempotency({ store: rapidfyJs.redisIdempotency(new IORedis.Redis()) });
+rapidfyJs({ timeout: 30_000 });
+// @ts-expect-error A store needs all methods.
+rapidfyJs.idempotency({ store: { start: () => null } });

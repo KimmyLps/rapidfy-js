@@ -6,6 +6,7 @@
  * It uses Node's test runner, because the MongoDB driver cannot connect from inside Jest.
  */
 const assert = require('node:assert/strict');
+const http = require('node:http');
 const { after, before, describe, test } = require('node:test');
 const { setTimeout: sleep } = require('node:timers/promises');
 const IORedis = require('ioredis');
@@ -184,6 +185,66 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`rate limit with ${
         assert.equal(count, 100);
         assert.ok(resetAt > Date.now() + 4000);
         assert.ok(await first.admin('PTTL', 'stuck:a') > 0);
+    });
+});
+
+for (const [driver, open] of Object.entries(REDIS)) describe(`idempotency with ${driver}`, () => {
+    let first;
+    let second;
+    before(async () => {
+        [first, second] = [await open(), await open()];
+        await first.admin('FLUSHDB');
+    });
+    after(() => Promise.all([first.close(), second.close()]));
+
+    test('two servers run a request once and share its answer', async () => {
+        let runs = 0;
+        const apps = [first, second].map(({ client }) => {
+            const app = rapidfyJs({ logErrors: false });
+            app.post('/', rapidfyJs.idempotency({ store: rapidfyJs.redisIdempotency(client) }), async (req, res) => {
+                runs++;
+                await sleep(50);
+                res.status(201).cookie('a', '1').json('จ่ายแล้ว');
+            });
+            return app;
+        });
+        try {
+            const servers = await Promise.all(apps.map(start));
+            const send = (i, key = 'k') => servers[i % 2].fetch('/', { method: 'POST', headers: { 'idempotency-key': key } });
+            const statuses = (await Promise.all(Array.from({ length: 10 }, (_, i) => send(i)))).map(({ status }) => status).sort();
+            assert.deepEqual(statuses, [201, ...Array(9).fill(409)]);
+            for (const i of [0, 1]) {
+                const response = await send(i);
+                assert.deepEqual([response.status, await response.json(), response.headers.get('idempotency-replayed')], [201, 'จ่ายแล้ว', 'true']);
+                assert.match(response.headers.get('set-cookie'), /^a=1/);
+            }
+            assert.equal(runs, 1);
+        } finally {
+            await stopAll();
+        }
+    });
+
+    test('locks run out, and only their owner can change them', async () => {
+        const store = rapidfyJs.redisIdempotency(first.client, { prefix: 'own:' });
+        const a = { token: 'a', fingerprint: 'f' };
+        const b = { token: 'b', fingerprint: 'f' };
+        const ttl = async () => Number(await first.admin('PTTL', 'own:x'));
+
+        assert.equal(await store.start('x', a, 100), null);
+        assert.deepEqual(await store.start('x', b, 100), { fingerprint: 'f', answer: undefined });
+        await store.renew('x', 'b', 90000);
+        assert.ok(await ttl() <= 100);
+        await store.renew('x', 'a', 150);
+        await sleep(200);
+        assert.equal(await store.start('x', b, 5000), null); // The first server was gone for too long.
+        await store.release('x', 'a');
+        await store.save('x', { ...a, answer: { body: 'old' } }, 5000);
+        assert.deepEqual(await store.start('x', a, 100), { fingerprint: 'f', answer: undefined });
+        await store.save('x', { ...b, answer: { body: 'new' } }, 90000);
+        assert.deepEqual(await store.start('x', a, 100), { fingerprint: 'f', answer: { body: 'new' } });
+        assert.ok(await ttl() > 80000);
+        await store.release('x', 'b');
+        assert.equal(await first.admin('EXISTS', 'own:x'), 0);
     });
 });
 
@@ -391,6 +452,53 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`sessions with ${dr
         const client = { call: first.client.call && (() => {}), eval: () => new Promise(() => {}), publish() {}, duplicate() {} };
         const auth = rapidfyJs.auth({ secret, sessions: { store: rapidfyJs.redisSessions(client, { timeout: 50 }) } });
         await assert.rejects(auth.login({ sub: 7 }), { status: 503 });
+    });
+});
+
+for (const type of Object.keys(SERVERS)) describe(`observe() with ${type}`, () => {
+    test('queries become steps of the request that made them', async () => {
+        const spans = [];
+        const collector = http.createServer((req, res) => {
+            let body = '';
+            req.on('data', (chunk) => { body += chunk; });
+            req.on('end', () => {
+                spans.push(...JSON.parse(body).resourceSpans[0].scopeSpans[0].spans);
+                res.end('{}');
+            });
+        });
+        await new Promise((resolve) => collector.listen(0, '127.0.0.1', resolve));
+        const app = rapidfyJs().observe({ logs: false, traces: { endpoint: `http://127.0.0.1:${collector.address().port}` } });
+        await connect(type);
+        const work = {
+            mongodb: async () => {
+                await db.getMongoDb().collection('steps').insertOne({ secret: 'value' });
+                await db.getMongoDb().collection('steps').find({ secret: 'value' }).toArray();
+            },
+            postgres: () => db.transaction((client) => client.query("SELECT 'value' AS a, $1::int AS b", [1])),
+        }[type] || (() => db.transaction((client) => client.execute("SELECT 'value' AS a, ? AS b", [1])));
+        app.get('/:nr', async (req, res) => {
+            await work();
+            res.send(req.traceId);
+        });
+        const { fetch: get } = await start(app);
+        try {
+            // More requests than connections, so that some have to wait for one.
+            const ids = await Promise.all(Array.from({ length: 8 }, async (_, nr) => (await get(`/${nr}`)).text()));
+            await stopAll();
+            for (const id of ids) {
+                const own = spans.filter((span) => span.traceId === id);
+                const root = own.find((span) => span.name === 'GET /:nr');
+                const names = own.filter((span) => span !== root).map((span) => span.name);
+                assert.deepEqual(names, type === 'mongodb' ? ['insert steps', 'find steps'] : ['START', 'SELECT', 'COMMIT', 'transaction']);
+                assert.ok(own.every((span) => span === root || span.parentSpanId));
+            }
+            assert.ok(!JSON.stringify(spans).includes('value AS') && !JSON.stringify(spans).includes("'value'"));
+            const system = JSON.stringify(spans).match(/"db.system.name","value":\{"stringValue":"(\w+)"/)[1];
+            assert.equal(system, type === 'postgres' ? 'postgresql' : type);
+        } finally {
+            await db.disconnectAll();
+            collector.close();
+        }
     });
 });
 

@@ -4,11 +4,15 @@
 const fs = require('fs');
 const path = require('path');
 const { version } = require('../package.json');
+const { writeClient } = require('../src/client');
 
 const HELP = `RapidfyJS ${version}
 
 Create a project:
   npx rapidfy-js new <folder>
+
+Write a typed client for web pages, from a running API or a saved document:
+  npx rapidfy-js client http://localhost:3000/openapi.json public/api.js
 
 Other commands:
   rapidfy-js --version
@@ -46,8 +50,32 @@ function createProject(folder) {
     return undefined;
 }
 
-const [command, argument] = process.argv.slice(2);
+async function readSpec(source) {
+    if (!/^https?:\/\//i.test(source)) return JSON.parse(fs.readFileSync(source, 'utf8'));
+    const response = await fetch(source);
+    if (!response.ok) throw new Error(`the server answered with status ${response.status}`);
+    return response.json();
+}
+
+async function createClient(source, file) {
+    if (!source || !file) return fail('Name the OpenAPI document and the new file, e.g. npx rapidfy-js client http://localhost:3000/openapi.json public/api.js');
+    let spec;
+    try {
+        spec = await readSpec(source);
+    } catch (err) {
+        return fail(`Could not read ${source}: ${(err.cause && err.cause.message) || err.message}`);
+    }
+    try {
+        console.log(`Wrote ${writeClient(spec, file).join(' and ')}`);
+    } catch (err) {
+        return fail(err.message);
+    }
+    return undefined;
+}
+
+const [command, argument, output] = process.argv.slice(2);
 if (command === 'new') createProject(argument);
+else if (command === 'client') createClient(argument, output);
 else if (command === '--version' || command === '-v') console.log(version);
 else if (!command || command === '--help' || command === '-h') console.log(HELP);
 else fail(`Unknown command '${command}'.\n\n${HELP}`);

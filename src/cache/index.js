@@ -110,7 +110,7 @@ function cache(options = {}) {
     let isStoreDown = false;
 
     /** Without its store the application still works, only slower. */
-    async function tryStore(action) {
+    async function tryStore(req, action) {
         if (Date.now() < pausedUntil) return undefined;
         try {
             const result = await action();
@@ -118,8 +118,10 @@ function cache(options = {}) {
             return result;
         } catch (err) {
             pausedUntil = Date.now() + PAUSE;
-            if (!isStoreDown) console.error('[RapidfyJS] Requests are answered without the cache, because its store failed:', err);
+            if (isStoreDown) return undefined;
             isStoreDown = true;
+            const message = 'Requests are answered without the cache, because its store failed';
+            if (!req._observation || !req._observation.logError(err, message)) console.error(`[RapidfyJS] ${message}:`, err);
             return undefined;
         }
     }
@@ -160,7 +162,7 @@ function cache(options = {}) {
             ])).digest('base64url');
 
             for (;;) {
-                const found = await tryStore(async () => {
+                const found = await tryStore(req, async () => {
                     const [entry, versions] = await Promise.all([store.get(id), store.versions([EVERYTHING, ...names], keepMs + MARGIN)]);
                     return { entry, version: versions.join() };
                 });
@@ -207,7 +209,7 @@ function cache(options = {}) {
             onAnswer(recorded) {
                 const answer = { ...recorded, savedAt: Date.now() };
                 finish({ answer });
-                tryStore(() => store.set(id, { version, answer }, keepMs)); // The visitor does not wait for it.
+                tryStore(req, () => store.set(id, { version, answer }, keepMs)); // The visitor does not wait for it.
             },
         });
         return next();
