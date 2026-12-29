@@ -2,8 +2,6 @@ name: CI Node.js Package
 
 on:
   pull_request:
-    branches:
-      - main
   push:
     branches:
       - main
@@ -53,6 +51,9 @@ jobs:
       mongodb:
         image: mongo:8
         ports: ["27017:27017"]
+      redis:
+        image: redis:8
+        ports: ["6379:6379"]
     steps:
       - name: Checkout code 🛎️
         uses: actions/checkout@v4

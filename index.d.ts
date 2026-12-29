@@ -299,7 +299,16 @@ declare namespace rapidfyJs {
         skip?: (req: Request) => boolean;
         message?: string;
         store?: RateLimitStore;
+        /** Answer without a limit while the store fails, instead of with status 503. */
+        passOnStoreError?: boolean;
     }): Handler;
+    /** Counts in Redis, for several processes. Takes a connected client of the `redis` or `ioredis` package. */
+    export function redisStore(client: { eval(...args: any[]): any }, options?: {
+        /** Start of the keys. Every limit needs its own. */
+        prefix?: string;
+        /** Milliseconds to wait for Redis. */
+        timeout?: number;
+    }): RateLimitStore;
 
     export function serveStatic(root: string, options?: {
         index?: string | false;
@@ -310,6 +319,45 @@ declare namespace rapidfyJs {
         headers?: Record<string, string>;
     }): Handler;
     export { serveStatic as static };
+
+    // ------------------------------------------------------------ Login
+
+    export interface Claims {
+        sub?: string | number;
+        iss?: string;
+        aud?: string | string[];
+        exp?: number;
+        nbf?: number;
+        iat?: number;
+        [name: string]: any;
+    }
+    export interface AuthOptions<User = any> {
+        /** At least 32 bytes. In a list the first one signs and all of them verify. */
+        secret: string | Buffer | Array<string | Buffer>;
+        /** Seconds, or a text such as '15m' or '7d'. Defaults to one hour. */
+        expiresIn?: number | string;
+        issuer?: string;
+        audience?: string;
+        /** Defaults to the "Authorization: Bearer" header. */
+        getToken?: (req: Request) => string | null | undefined;
+        /** Turns the claims into req.user. Return nothing to refuse the token. */
+        loadUser?: (claims: Claims, req: Request) => Awaitable<User | null | undefined>;
+        /** Defaults to user.roles or user.role. */
+        getRoles?: (user: User) => string | string[] | null | undefined;
+    }
+    export interface Auth {
+        sign(claims: Claims, options?: { expiresIn?: number | string }): string;
+        /** Throws an HttpError with status 401 when the token is not valid. */
+        verify(token: string): Claims;
+        readonly requireLogin: Handler;
+        readonly optionalLogin: Handler;
+        /** Allows users who have at least one of the roles. */
+        requireRole(...roles: Array<string | string[]>): Handler;
+    }
+    export function auth<User = any>(options: AuthOptions<User>): Auth;
+    export function hashPassword(password: string): Promise<string>;
+    /** Pass undefined as the hash when the user does not exist; the answer is false. */
+    export function verifyPassword(password: string, hash: string | null | undefined): Promise<boolean>;
 
     // ------------------------------------------------------------ Validation set-up
 

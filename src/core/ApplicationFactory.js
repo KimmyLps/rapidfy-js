@@ -5,6 +5,7 @@ const HttpError = require('./HttpError');
 const dbManager = require('./DatabaseManager');
 const { Router } = require('./Router');
 const { addRule, setLocale } = require('./Validator');
+const { hashPassword, verifyPassword } = require('../auth/password');
 const bodyParsers = require('../middleware/body-parsers');
 
 /**
@@ -32,7 +33,13 @@ module.exports = Object.assign(createApplication, {
     requestId: require('../middleware/request-id'),
     secureHeaders: require('../middleware/secure-headers'),
     rateLimit: require('../middleware/rate-limit'),
+    redisStore: require('../middleware/redis-store'),
     compress: require('../middleware/compress'),
+
+    // Login
+    auth: require('../auth'),
+    hashPassword,
+    verifyPassword,
 
     // Validation
     addRule,

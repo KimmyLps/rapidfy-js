@@ -2,7 +2,7 @@
 
 const HttpError = require('../core/HttpError');
 
-/** Counts in memory. Use a shared store when several processes serve the same application. */
+/** Counts in memory. Use redisStore() when several processes serve the same application. */
 class MemoryStore {
     constructor() {
         this.entries = new Map();
@@ -35,15 +35,30 @@ class MemoryStore {
  * @param {(req) => boolean} [options.skip]
  * @param {string} [options.message]
  * @param {{ increment(key, windowMs): {count, resetAt} | Promise<{count, resetAt}> }} [options.store]
+ * @param {boolean} [options.passOnStoreError=false] - Answer without a limit while the store fails, instead of with 503.
  */
 function rateLimit(options = {}) {
     const {
         windowMs = 60000, max = 100, key = (req) => req.ip, skip, message = 'Too many requests, please try again later.', store = new MemoryStore(),
+        passOnStoreError = false,
     } = options;
+    let isStoreDown = false;
 
     return async (req, res, next) => {
         if (skip && skip(req)) return next();
-        const { count, resetAt } = await store.increment(String(key(req)), windowMs);
+        const name = String(key(req));
+        let result;
+        try {
+            result = await store.increment(name, windowMs);
+            isStoreDown = false;
+        } catch (err) {
+            if (!passOnStoreError) throw new HttpError(503, undefined, { cause: err, expose: false });
+            // Once per outage; a line per request would flood the log.
+            if (!isStoreDown) console.error('[RapidfyJS] The rate limit is off, because its store failed:', err);
+            isStoreDown = true;
+            return next();
+        }
+        const { count, resetAt } = result;
         const seconds = Math.max(Math.ceil((resetAt - Date.now()) / 1000), 0);
         res.setHeader('RateLimit-Limit', String(max));
         res.setHeader('RateLimit-Remaining', String(Math.max(max - count, 0)));
