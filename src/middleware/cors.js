@@ -1,11 +1,6 @@
 'use strict';
 
-function createOriginCheck(allowed) {
-    if (allowed === true) return () => true; // Reflects any origin; only when asked for explicitly.
-    if (typeof allowed === 'function') return allowed;
-    const list = [].concat(allowed);
-    return (origin) => list.some((item) => (item instanceof RegExp ? item.test(origin) : item === origin));
-}
+const createOriginCheck = require('../utils/origin');
 
 /**
  * Cross-Origin Resource Sharing.

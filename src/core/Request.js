@@ -119,5 +119,7 @@ lazy(Request.prototype, 'protocol', (req) => {
 });
 
 Request.prototype.settings = {};
+/** Whether the client asks for a WebSocket connection. */
+Request.prototype.isWebSocket = false;
 
 module.exports = { Request, toObject };

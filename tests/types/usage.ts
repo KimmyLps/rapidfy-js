@@ -47,3 +47,33 @@ import { createClient } from 'redis';
 import IORedis = require('ioredis');
 app.use(rapidfyJs.rateLimit({ store: rapidfyJs.redisStore(createClient()), passOnStoreError: true }));
 app.use(rapidfyJs.rateLimit({ store: rapidfyJs.redisStore(new IORedis.Redis(), { prefix: 'a:', timeout: 500 }) }));
+
+app.ws('/chat/:room', (socket, req) => {
+    const room: string = req.params.room;
+    // @ts-expect-error The path has no such parameter.
+    req.params.missing;
+    socket.join(room).onMessage((text) => socket.broadcast(room, { text })).onClose((code, reason) => reason.repeat(code));
+});
+app.ws('/a/:id', { json: true, maxPayload: '64kb', origin: ['https://a.com'] }, auth.requireLogin, (socket, req) => { socket.send(req.params.id); });
+app.ws('/b', auth.requireLogin, auth.requireRole('admin'), (socket) => socket.close(4000, 'bye'));
+app.ws('/c', { heartbeat: 0 }, (socket) => { socket.send(Buffer.from('a')); });
+// @ts-expect-error Unknown option.
+app.ws('/d', { jsn: true }, () => {});
+for (const socket of app.sockets) socket.terminate();
+const reached: number = app.sockets.broadcast('news', [1], { except: app.sockets.in('news')[0] });
+require('http').createServer(app.handleRequest).on('upgrade', app.handleUpgrade);
+
+const mailer: rapidfyJs.Plugin<{ from: string }> = {
+    name: 'mailer',
+    register(target, options) {
+        target.onStart(async () => options.from.trim());
+        target.extend({
+            request: { get isThai() { return this.accepts('th'); } },
+            response: { ok(data: unknown) { return this.status(200).json(data); } },
+        });
+    },
+};
+app.register(mailer, { from: 'a@b.com' }).register((target) => { target.get('/health', (req, res) => res.send('ok')); });
+// @ts-expect-error An option is missing.
+app.register(mailer, {});
+app.ready().then(() => app.hasPlugin('mailer'));
