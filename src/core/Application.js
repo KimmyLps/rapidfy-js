@@ -9,6 +9,8 @@ const Response = require('./Response');
 const { RouterClass, changes, createLayers, flattenRoutes } = require('./Router');
 const { splitPath, readParams, matchPrefix } = require('./path-pattern');
 const createDocs = require('../docs');
+const { createOpenApi } = require('../docs/openapi');
+const { writeClient, typesFile } = require('../client');
 const { SocketHub } = require('../websocket/SocketHub');
 const { isWebSocketRequest, replayWithoutUpgrade } = require('../websocket/upgrade');
 const { installPlugin, extendApplication } = require('./plugins');
@@ -68,6 +70,7 @@ class Application extends RouterClass {
         this._closing = null;
         this._compiled = null;
         this._plugins = new Set();
+        this._getSpec = null;
 
         const { settings } = this;
         const app = this;
@@ -152,6 +155,19 @@ class Application extends RouterClass {
     docs(options = {}) {
         createDocs(this, options);
         return this;
+    }
+
+    /**
+     * Writes a client for web pages, with TypeScript types, each time the application starts. See the README,
+     * "Typed client". It does nothing when NODE_ENV=production, where the files should already exist.
+     * @param {string} file - e.g. 'public/api.js'. The types go next to it, in 'public/api.d.ts'.
+     */
+    client(file) {
+        typesFile(file); // Report a wrong name now, not when the application starts.
+        return this.onStart(() => {
+            if (process.env.NODE_ENV === 'production') return;
+            writeClient(this._getSpec ? this._getSpec() : createOpenApi(this.routes(), {}), file);
+        });
     }
 
     /** Every registered route with its full path. */

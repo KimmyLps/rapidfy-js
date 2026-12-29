@@ -26,7 +26,8 @@ test.each([
     ['uuid', ['3f2b8c1e-5d4a-4c7b-9a1f-2e6d8b0c4f17'], ['3f2b']],
     ['ip', ['::1', '1.2.3.4'], ['1.2.3']],
     ['alpha', ['กำ', 'abc'], ['a1']],
-    ['in:a,b', ['a', ['a', 'b']], ['c', ['a', 'c']]],
+    ['in:a,b', ['a'], ['c', ['a'], ['a', 'b']]],
+    ['array|in:a,b', [['a', 'b']], ['a', ['a', 'c'], [['a']]]],
     ['not_in:a,b', ['c'], ['a']],
     ['date', ['2024-02-29', '2024-01-01T10:00:00Z'], ['2023-02-29', '01/01/2024']],
     ['date_format:YYYY-MM-DD', ['2024-02-29'], ['2023-02-30', '2023-13-01', '2023-1-1']],
@@ -52,6 +53,27 @@ test('nested fields return only what has a rule', () => {
     expect(result.validated).toEqual({ name: 'a', address: { city: 'BKK' }, items: [{ qty: 1 }, { qty: 2 }] });
     const failed = validate({ body: { items: [{ qty: 1 }, {}] } }, 'body', { 'items.*.qty': 'required' });
     expect(failed.errors).toEqual({ 'items.1.qty': ['Items 1 qty is required.'] });
+});
+
+test('fields that were left empty are not in the result', () => {
+    const rules = { page: 'integer', kind: 'in:a,b', note: 'string', memo: 'nullable|string' };
+    expect(validate({ body: { page: '', kind: ' ', note: null, memo: null } }, 'body', rules).validated).toEqual({ memo: null });
+    expect(validate({ body: { note: '' } }, 'body', rules).validated).toEqual({ note: '' });
+    expect(Object.keys(validate({ body: { ids: [1, null, ''] } }, 'body', { 'ids.*': 'integer' }).errors)).toEqual(['ids.1', 'ids.2']);
+});
+
+test('lists keep every entry, also those without any of the declared fields', () => {
+    const rules = { 'items.*.qty': 'integer', 'orders.*.lines.*.sku': 'string', 'address.city': 'string' };
+    const body = { items: [{}, { qty: 1 }, 'x'], orders: [{ lines: [] }, { lines: [{ sku: 'a' }] }], address: { other: 1 } };
+    const { validated } = validate({ body }, 'body', rules);
+    expect(validated).toStrictEqual({ items: [{}, { qty: 1 }, {}], orders: [{}, { lines: [{ sku: 'a' }] }], address: {} });
+});
+
+test('one file of a list is a list too', () => {
+    const file = { mimetype: 'image/png', size: 1 };
+    const rules = { photos: 'required|array|file' };
+    expect(validate({ body: {}, files: { photos: file } }, 'body', rules).validated).toEqual({ photos: [file] });
+    expect(validate({ body: {}, files: { photos: [file, file] } }, 'body', rules).validated).toEqual({ photos: [file, file] });
 });
 
 test('messages: defaults, custom text, labels and Thai', () => {
