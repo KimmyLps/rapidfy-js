@@ -15,6 +15,11 @@ const ORIGIN = /^https?:\/\/[^/\s;,'"]+/i;
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
+/** A route with what its middleware says about itself. */
+const describe = ({ method, path: routePath, options, layers }) => ({
+    method, path: routePath, options, parameters: layers.flatMap(({ fn }) => (fn.documentation ? fn.documentation.parameters : [])),
+});
+
 /**
  * Adds the documentation routes to an application.
  * @param {import('../core/Application')} app
@@ -47,10 +52,11 @@ function createDocs(app, options = {}) {
     const getSpec = () => {
         // The route list is rebuilt whenever a router changes.
         const { routes } = app._compile();
-        if (cached.routes !== routes) cached = { routes, spec: createOpenApi(app.routes(), options, fragments) };
+        if (cached.routes !== routes) cached = { routes, spec: createOpenApi(routes.map(describe), options, fragments) };
         return cached.spec;
     };
 
+    app._getSpec = getSpec;
     app.get(specPath, { hidden: true }, ...guards, (req, res) => res.json(getSpec()));
 
     app.get(docsPath, { hidden: true }, ...guards, (req, res) => {

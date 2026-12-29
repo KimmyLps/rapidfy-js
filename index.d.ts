@@ -31,17 +31,74 @@ declare namespace rapidfyJs {
                 : Path extends `${string}*` ? { '*': string } : {}
         : Record<string, string>;
 
-    export type Handler<Params = any> = (req: Request<Params>, res: Response, next: Next) => unknown;
+    export type Handler<Params = any, Valid = AnyValid> = (req: Request<Params, Valid>, res: Response, next: Next) => unknown;
     export type ErrorHandler = (err: any, req: Request, res: Response, next: Next) => unknown;
-    export type Handlers<Params = any> = Array<Handler<Params> | Array<Handler<Params>>>;
+    export type Handlers<Params = any, Valid = AnyValid> = Array<Handler<Params, Valid> | Array<Handler<Params, Valid>>>;
 
     // ------------------------------------------------------------ Validation
 
     export interface RuleContext { data: any; field: string; req: Request }
     export type CustomRule = (value: any, context: RuleContext) => boolean | string;
     /** 'required|string|max:255', or an array when a rule itself contains "|". */
-    export type Rule = string | RegExp | CustomRule | Array<string | RegExp | CustomRule>;
+    export type Rule = string | RegExp | CustomRule | ReadonlyArray<string | RegExp | CustomRule>;
     export type Rules = Record<string, Rule>;
+
+    export interface RouteSchema { params?: Rules; query?: Rules; body?: Rules }
+
+    /**
+     * The checked data that rules give: { id: 'required|integer', note: 'string' } gives { id: number; note?: string }.
+     * Rules in a constant of their own need `as const`; without it, the values are `any`.
+     */
+    export type Infer<R> = types.Fields<R>;
+    /** The type of `req.valid` for a route's schema. */
+    export type InferSchema<S> = RouteSchema extends S ? AnyValid : { -readonly [Section in keyof S]-?: Infer<NonNullable<S[Section]>> };
+    export interface AnyValid { params?: any; query?: any; body?: any }
+
+    /** How Infer reads the rules. Not meant to be used directly. */
+    namespace types {
+        type Simplify<T> = { [K in keyof T]: T[K] } & {};
+        type Trim<S extends string> = S extends ` ${infer T}` ? Trim<T> : S extends `${infer T} ` ? Trim<T> : S;
+        type Split<S extends string, By extends string> = S extends `${infer First}${By}${infer Rest}` ? Trim<First> | Split<Rest, By> : Trim<S>;
+
+        /** The rules of a field as a union of texts: 'required' | 'max:5'. */
+        type RulesOf<R> = R extends string ? Split<R, '|'> : R extends readonly (infer Item)[] ? RuleText<Item> : RuleText<R>;
+        type RuleText<R> = R extends string ? Trim<R> : R extends RegExp ? 'regex' : 'custom';
+        type NameOf<Text> = Text extends `${infer Name}:${string}` ? Trim<Name> : Text;
+        type Has<Text, Name extends string> = Extract<NameOf<Text>, Name> extends never ? false : true;
+
+        type Choices<Text> = Text extends `in:${infer List}` ? Split<List, ','> : never;
+        type NumberChoice<Choice> = Choice extends `${infer N extends number}` ? N : never;
+        /** JSON may also carry 1 or true for "in:1,true". */
+        type AnyChoice<Choice> = Choice | NumberChoice<Choice> | (Choice extends 'true' ? true : Choice extends 'false' ? false : never);
+        type OrElse<T, Fallback> = [T] extends [never] ? Fallback : T;
+
+        type TextRule = 'string' | 'email' | 'url' | 'uuid' | 'ip' | 'alpha' | 'alpha_num' | 'date' | 'date_format' | 'regex';
+        type Single<Text> =
+            Has<Text, 'integer' | 'numeric'> extends true ? OrElse<NumberChoice<Choices<Text>>, number>
+                : Has<Text, 'boolean'> extends true ? boolean
+                    : Has<Text, TextRule> extends true ? OrElse<Choices<Text>, string>
+                        : Has<Text, 'in'> extends true ? AnyChoice<Choices<Text>>
+                            : Has<Text, 'object'> extends true ? Record<string, any> : any;
+        type Value<Text> = string extends Text ? any
+            : Has<Text, 'file' | 'mimes'> extends true ? (Has<Text, 'array'> extends true ? UploadedFile[] : UploadedFile | UploadedFile[])
+                : Has<Text, 'array'> extends true ? Array<Has<Text, 'in'> extends true ? AnyChoice<Choices<Text>> : any> : Single<Text>;
+
+        type Head<Key> = Key extends `${infer First}.${string}` ? First : Key;
+        type Children<R, Key extends string> = { [K in keyof R as K extends `${Key}.${infer Rest}` ? Rest : never]: R[K] };
+        type HasList<Path> = Path extends '*' | `*.${string}` | `${string}.*` | `${string}.*.${string}` ? true : false;
+        /** Fields that are always there: the required ones, and objects with a required field. */
+        type RequiredKeys<R> = { [K in keyof R]: HasList<K> extends true ? never : string extends R[K] ? never : 'required' extends RulesOf<R[K]> ? Head<K> : never }[keyof R];
+
+        type Field<R, Key extends string> =
+            | (keyof Children<R, Key> extends never ? Value<RulesOf<Own<R, Key>>>
+                : '*' extends Head<keyof Children<R, Key>> ? Array<Field<Children<R, Key>, '*'>> : Fields<Children<R, Key>>)
+            | ('nullable' extends (string extends RulesOf<Own<R, Key>> ? never : RulesOf<Own<R, Key>>) ? null : never);
+        type Own<R, Key> = Key extends keyof R ? R[Key] : never;
+        type Fields<R> = string extends keyof R ? any : Simplify<
+            & { -readonly [K in keyof R as Extract<Head<K>, RequiredKeys<R>>]: Field<R, Head<K> & string> }
+            & { -readonly [K in keyof R as Exclude<Head<K>, RequiredKeys<R>>]?: Field<R, Head<K> & string> }
+        >;
+    }
 
     export interface ValidationOptions {
         /** Texts by 'field.rule' or 'field'; may contain {field} and {param}. */
@@ -54,9 +111,9 @@ declare namespace rapidfyJs {
         | { error: false; validated: T; errors?: undefined; message?: undefined }
         | { error: true; errors: Record<string, string[]>; message: string; validated?: undefined };
 
-    export interface RouteOptions {
+    export interface RouteOptions<Schema extends RouteSchema = RouteSchema> {
         /** Checked before the handlers run; the clean values are in req.valid. */
-        schema?: { params?: Rules; query?: Rules; body?: Rules };
+        schema?: Schema & { [Unknown in Exclude<keyof Schema, keyof RouteSchema>]: never };
         summary?: string;
         description?: string;
         tags?: string[];
@@ -67,6 +124,8 @@ declare namespace rapidfyJs {
         responses?: Record<string | number, string | { description?: string; schema?: Rules | object; example?: unknown; [key: string]: unknown }>;
         /** Leave the route out of the documentation. */
         hidden?: boolean;
+        /** Milliseconds until a request without an answer gets status 503. Replaces the limit of the application; 0 means none. */
+        timeout?: number;
     }
 
     // ------------------------------------------------------------ Request and response
@@ -82,15 +141,15 @@ declare namespace rapidfyJs {
         buffer?: Buffer;
     }
 
-    export interface Request<Params = any> extends IncomingMessage {
+    export interface Request<Params = any, Valid = AnyValid> extends IncomingMessage {
         app: Application;
         params: Params;
         query: Record<string, any>;
         body: any;
         rawBody?: Buffer;
         files?: Record<string, UploadedFile | UploadedFile[] | any>;
-        /** Data checked by the route's schema. */
-        valid: { params?: any; query?: any; body?: any } & Record<'params' | 'query' | 'body', any>;
+        /** Data checked by the route's schema, with the types that its rules give. */
+        valid: Valid;
         cookies: Record<string, string>;
         signedCookies: Record<string, string>;
         pathname: string;
@@ -106,6 +165,10 @@ declare namespace rapidfyJs {
         trace: Trace;
         /** Finds this request in traces and logs. Needs app.observe(). */
         readonly traceId: string;
+        /** Aborted when the client leaves or the time limit is over. Pass it on to fetch() and other slow work. */
+        signal: AbortSignal;
+        /** The key of a request that idempotency() protects. */
+        idempotencyKey?: string;
         /** Room for your own middleware, e.g. req.user. */
         [key: string]: any;
 
@@ -113,7 +176,7 @@ declare namespace rapidfyJs {
         accepts(type: string): boolean;
         bearerToken(): string | null;
         basicAuth(): { username: string; password: string } | null;
-        validate<T = any>(sources: Source | Source[], rules: Rules, options?: ValidationOptions): ValidationResult<T>;
+        validate<T = never, const R extends Rules = Rules>(sources: Source | Source[], rules: R, options?: ValidationOptions): ValidationResult<[T] extends [never] ? Infer<R> : T>;
     }
     export type Source = 'body' | 'params' | 'query';
 
@@ -220,9 +283,9 @@ declare namespace rapidfyJs {
         timeout?: number;
     }): SocketBroker;
 
-    export interface SocketOptions {
+    export interface SocketOptions<Schema extends SocketSchema = SocketSchema> {
         /** Checked before the connection opens; the clean values are in req.valid. */
-        schema?: { params?: Rules; query?: Rules };
+        schema?: Schema & { [Unknown in Exclude<keyof Schema, keyof SocketSchema>]: never };
         /** Websites that may connect. Defaults to the site itself; '*' allows all. */
         origin?: true | string | RegExp | Array<string | RegExp> | ((origin: string, req: Request) => Awaitable<boolean>);
         /** Subprotocols, best first. */
@@ -237,7 +300,8 @@ declare namespace rapidfyJs {
         heartbeat?: number;
     }
 
-    export type SocketHandler<Params = any> = (socket: Socket, req: Request<Params>) => unknown;
+    export interface SocketSchema { params?: Rules; query?: Rules }
+    export type SocketHandler<Params = any, Valid = AnyValid> = (socket: Socket, req: Request<Params, Valid>) => unknown;
 
     // ------------------------------------------------------------ Traces, metrics and logs
 
@@ -330,11 +394,11 @@ declare namespace rapidfyJs {
 
     export interface AddRoute<This> {
         <Path extends string | RegExp>(path: Path, ...handlers: Handlers<PathParams<Path>>): This;
-        <Path extends string | RegExp>(path: Path, options: RouteOptions, ...handlers: Handlers<PathParams<Path>>): This;
+        <Path extends string | RegExp, const Schema extends RouteSchema = RouteSchema>(path: Path, options: RouteOptions<Schema>, ...handlers: Handlers<PathParams<Path>, InferSchema<Schema>>): This;
     }
     export type RouteChain = { [Method in 'get' | 'post' | 'put' | 'delete' | 'patch' | 'head' | 'options' | 'all']: {
         (...handlers: Handlers): RouteChain;
-        (options: RouteOptions, ...handlers: Handlers): RouteChain;
+        <const Schema extends RouteSchema = RouteSchema>(options: RouteOptions<Schema>, ...handlers: Handlers<any, InferSchema<Schema>>): RouteChain;
     } };
 
     export interface Router {
@@ -348,9 +412,9 @@ declare namespace rapidfyJs {
         all: AddRoute<this>;
         /** WebSocket route. Middleware runs first and can refuse the connection. */
         ws<Path extends string | RegExp>(path: Path, handler: SocketHandler<PathParams<Path>>): this;
-        ws<Path extends string | RegExp>(path: Path, options: SocketOptions, handler: SocketHandler<PathParams<Path>>): this;
+        ws<Path extends string | RegExp, const Schema extends SocketSchema = SocketSchema>(path: Path, options: SocketOptions<Schema>, handler: SocketHandler<PathParams<Path>, InferSchema<Schema>>): this;
         ws<Path extends string | RegExp>(path: Path, ...args: [...middleware: Handler[], handler: SocketHandler<PathParams<Path>>]): this;
-        ws<Path extends string | RegExp>(path: Path, options: SocketOptions, ...args: [...middleware: Handler[], handler: SocketHandler<PathParams<Path>>]): this;
+        ws<Path extends string | RegExp, const Schema extends SocketSchema = SocketSchema>(path: Path, options: SocketOptions<Schema>, ...args: [...middleware: Handler[], handler: SocketHandler<PathParams<Path>, InferSchema<Schema>>]): this;
         use(...handlers: Array<Handler | Router | Handler[]>): this;
         use(path: string | RegExp, ...handlers: Array<Handler | Router | Handler[]>): this;
         /** Functions with four parameters handle errors. */
@@ -369,6 +433,8 @@ declare namespace rapidfyJs {
         etag?: boolean;
         /** Language of validation messages: 'en', 'th' or one added with setLocale(). */
         locale?: string;
+        /** Milliseconds until a request without an answer gets status 503. No limit by default. */
+        timeout?: number;
         logErrors?: boolean;
         /** HTML error page in browsers. Defaults to true when NODE_ENV=development. */
         devErrors?: boolean;
@@ -429,6 +495,8 @@ declare namespace rapidfyJs {
         readonly trace: Trace;
         /** Your own metrics. Needs observe(). */
         readonly metrics: Metrics;
+        /** Writes a typed client for web pages when the application starts, e.g. to 'public/api.js'. Not when NODE_ENV=production. */
+        client(file: string): this;
         routes(): Array<{ method: string; path: string | RegExp; options: RouteOptions }>;
     }
 
@@ -508,6 +576,41 @@ declare namespace rapidfyJs {
         /** Milliseconds to wait for Redis. */
         timeout?: number;
     }): RateLimitStore;
+
+    /** An answer that idempotency() keeps. Can be stored as JSON. */
+    export interface KeptAnswer {
+        status?: number;
+        headers?: Array<[string, number | string | string[]]>;
+        /** Base64, or null if the answer cannot be repeated. */
+        body: string | null;
+    }
+    export interface IdempotencyStore {
+        /** Must be atomic: takes the id for `lockMs` and returns nothing, or returns what is already there. */
+        start(id: string, entry: { token: string; fingerprint: string }, lockMs: number): Awaitable<{ fingerprint: string; answer?: KeptAnswer | null } | null | undefined>;
+        /** Extends the lock if it still has this token. */
+        renew(id: string, token: string, lockMs: number): Awaitable<unknown>;
+        /** Replaces the lock with the answer, unless it has another token. */
+        save(id: string, entry: { token: string; fingerprint: string; answer: KeptAnswer }, keepMs: number): Awaitable<unknown>;
+        /** Removes the lock if it still has this token. */
+        release(id: string, token: string): Awaitable<unknown>;
+    }
+    /** Runs a request once, and answers repeated ones with the same Idempotency-Key header with the first answer. */
+    export function idempotency(options?: {
+        /** Defaults to memoryIdempotency(). */
+        store?: IdempotencyStore;
+        /** How long answers are kept: seconds, or a text such as '12h'. Defaults to '24h'. */
+        expiresIn?: number | string;
+        /** Refuse requests without a key. Defaults to true. */
+        required?: boolean;
+        /** Whose key it is. Defaults to req.user.sub or req.user.id, or else the Authorization header. */
+        user?: (req: Request) => Awaitable<string | number | null | undefined>;
+        /** Which answers are final. After the others the request can run again. Defaults to all except 4xx. */
+        keepAnswer?: (status: number, req: Request) => Awaitable<boolean>;
+    }): Handler;
+    /** Answers in the memory of this process. */
+    export function memoryIdempotency(): IdempotencyStore;
+    /** Answers in Redis, for several processes. Takes a connected client of the `redis` or `ioredis` package. */
+    export function redisIdempotency(client: { eval(...args: any[]): any }, options?: { prefix?: string; timeout?: number }): IdempotencyStore;
 
     export function serveStatic(root: string, options?: {
         index?: string | false;

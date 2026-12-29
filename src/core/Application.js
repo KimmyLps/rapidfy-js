@@ -8,8 +8,11 @@ const { Request } = require('./Request');
 const Response = require('./Response');
 const { RouterClass, changes, createLayers, flattenRoutes } = require('./Router');
 const { splitPath, readParams, matchPrefix } = require('./path-pattern');
+const { assertTimeout, cancel, isCancellation } = require('./cancellation');
 const createDocs = require('../docs');
 const observe = require('../observability');
+const { createOpenApi } = require('../docs/openapi');
+const { writeClient, typesFile } = require('../client');
 const { SocketHub } = require('../websocket/SocketHub');
 const { isWebSocketRequest, replayWithoutUpgrade } = require('../websocket/upgrade');
 const { installPlugin, extendApplication } = require('./plugins');
@@ -23,6 +26,8 @@ const DEFAULTS = {
     etag: false,
     /** Language of validation messages: 'en' or 'th'. */
     locale: undefined,
+    /** Milliseconds until a request without an answer gets 503; 0 means no limit. Routes can set their own. */
+    timeout: 0,
     /** Print errors with status 500 and above to the console. */
     logErrors: true,
     /** Show an HTML error page with source code in browsers. Defaults to true when NODE_ENV=development. */
@@ -50,6 +55,7 @@ class Application extends RouterClass {
         for (const name of Object.keys(options)) {
             if (!(name in DEFAULTS)) throw new TypeError(`Unknown application option '${name}'`);
         }
+        assertTimeout(options.timeout, 'Application options');
         this.settings = { ...DEFAULTS, ...options };
         if (this.settings.devErrors === undefined) this.settings.devErrors = process.env.NODE_ENV === 'development';
 
@@ -70,6 +76,7 @@ class Application extends RouterClass {
         this._compiled = null;
         this._observer = null;
         this._plugins = new Set();
+        this._getSpec = null;
 
         const { settings } = this;
         const app = this;
@@ -164,6 +171,19 @@ class Application extends RouterClass {
         if (this._observer) throw new Error('observe() can only be called once');
         this._observer = observe(this, options);
         return this;
+    }
+
+    /**
+     * Writes a client for web pages, with TypeScript types, each time the application starts. See the README,
+     * "Typed client". It does nothing when NODE_ENV=production, where the files should already exist.
+     * @param {string} file - e.g. 'public/api.js'. The types go next to it, in 'public/api.d.ts'.
+     */
+    client(file) {
+        typesFile(file); // Report a wrong name now, not when the application starts.
+        return this.onStart(() => {
+            if (process.env.NODE_ENV === 'production') return;
+            writeClient(this._getSpec ? this._getSpec() : createOpenApi(this.routes(), {}), file);
+        });
     }
 
     /** Every registered route with its full path. */
@@ -413,30 +433,70 @@ class Application extends RouterClass {
 
     _run(req, res, pipeline, segments) {
         const app = this;
+        const { settings } = this;
         const observation = req._observation;
         const call = observation ? (fn) => observation.run(fn) : (fn) => fn();
+        const startedAt = performance.now();
+        let route = null;
+        let timer;
+        let position = 0; // The layer that is running.
+        let turn = 0; // Goes up at the time limit: what was running before then has no say in the answer any more.
+        let isAnswering = false;
+
+        /** Applies the time limit of a route, counted from the start of the request. */
+        function limitTime(options = {}) {
+            const limit = options.timeout === undefined ? settings.timeout : options.timeout;
+            if (!limit && !timer) return;
+            if (!timer) res.once('close', () => clearTimeout(timer));
+            clearTimeout(timer);
+            if (limit) timer = setTimeout(timeOut, Math.max(limit - (performance.now() - startedAt), 0));
+        }
+
+        function timeOut() {
+            if (res.headersSent || res.writableEnded || res.destroyed) return; // The answer is on its way.
+            turn++;
+            const err = new HttpError(503, 'The server took too long to answer', { expose: true });
+            if (observation && observation.error === undefined) observation.error = err;
+            cancel(req, err);
+            start(position + 1, true, err);
+        }
+
+        /** Errors that change nothing: of work that was cancelled, or that went on after the time limit. */
+        function isIgnored(err, ownTurn) {
+            if (ownTurn === turn) return turn === 0 && isCancellation(req, err);
+            const isLateAnswer = err && err.code === 'ERR_HTTP_HEADERS_SENT';
+            if (!isLateAnswer && !isCancellation(req, err)) handleError.logError(req, err, settings);
+            return true;
+        }
 
         async function finish(err) {
             if (observation && observation.error === undefined) observation.error = err;
-            if (app._errorHandler && !res.headersSent && !res.writableEnded) {
+            if (app._errorHandler && !isAnswering && !res.headersSent && !res.writableEnded) {
+                isAnswering = true; // If it exceeds the time limit itself, it does not get a second chance.
                 try {
                     await call(() => app._errorHandler(err, req, res));
                     return;
                 } catch (nested) {
-                    handleError(req, res, nested, app.settings);
+                    handleError(req, res, nested, settings);
                     return;
                 }
             }
-            handleError(req, res, err, app.settings);
+            handleError(req, res, err, settings);
         }
 
         /** Runs the pipeline from `index`; `failed` tells an error handler apart from a normal one. */
-        async function run(index, failed, error) {
+        async function run(ownTurn, index, failed, error) {
             for (let i = index; i < pipeline.length; i++) {
+                if (ownTurn !== turn) return undefined;
+                position = i;
                 const layer = pipeline[i];
                 if (Boolean(layer.isError) !== failed) continue;
                 if (res.writableEnded && !failed) return undefined;
 
+                if (layer.route && layer.route !== route) {
+                    route = layer.route;
+                    limitTime(route.options);
+                }
                 req.mountDepth = 0;
                 if (layer.pattern) {
                     const depth = matchPrefix(layer.pattern, segments);
@@ -452,16 +512,18 @@ class Application extends RouterClass {
                         let target = i + 1;
                         while (target < pipeline.length && pipeline[target].route && pipeline[target].route === layer.route) target++;
                         // Without a further match the remaining layers can only be error handlers.
-                        return run(layer.route ? target : pipeline.length, false);
+                        return run(ownTurn, layer.route ? target : pipeline.length, false);
                     }
+                    if (err && isIgnored(err, ownTurn)) return undefined;
                     if (err && observation && observation.error === undefined) observation.error = err;
-                    return err ? run(i + 1, true, err) : run(i + 1, false);
+                    return err ? run(ownTurn, i + 1, true, err) : run(ownTurn, i + 1, false);
                 };
 
                 try {
                     await call(() => (failed ? layer.fn(error, req, res, next) : layer.fn(req, res, next)));
                 } catch (err) {
                     if (called) {
+                        if (isIgnored(err, ownTurn)) return undefined;
                         // The rest of the pipeline is already running, so only a final answer is possible.
                         await finish(err);
                         return undefined;
@@ -471,6 +533,7 @@ class Application extends RouterClass {
                 return undefined;
             }
 
+            if (ownTurn !== turn) return undefined;
             if (failed) return finish(error);
             if (!res.headersSent && !res.writableEnded) {
                 return finish(new HttpError(404, `Not Found: ${req.method} ${req.url}`));
@@ -478,7 +541,12 @@ class Application extends RouterClass {
             return undefined;
         }
 
-        run(0, false).catch((err) => handleError(req, res, err, app.settings));
+        function start(...args) {
+            run(turn, ...args).catch((err) => handleError(req, res, err, settings));
+        }
+
+        limitTime(req.route && req.route.options);
+        start(0, false);
     }
 }
 

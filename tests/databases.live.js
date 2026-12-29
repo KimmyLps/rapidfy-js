@@ -188,6 +188,66 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`rate limit with ${
     });
 });
 
+for (const [driver, open] of Object.entries(REDIS)) describe(`idempotency with ${driver}`, () => {
+    let first;
+    let second;
+    before(async () => {
+        [first, second] = [await open(), await open()];
+        await first.admin('FLUSHDB');
+    });
+    after(() => Promise.all([first.close(), second.close()]));
+
+    test('two servers run a request once and share its answer', async () => {
+        let runs = 0;
+        const apps = [first, second].map(({ client }) => {
+            const app = rapidfyJs({ logErrors: false });
+            app.post('/', rapidfyJs.idempotency({ store: rapidfyJs.redisIdempotency(client) }), async (req, res) => {
+                runs++;
+                await sleep(50);
+                res.status(201).cookie('a', '1').json('จ่ายแล้ว');
+            });
+            return app;
+        });
+        try {
+            const servers = await Promise.all(apps.map(start));
+            const send = (i, key = 'k') => servers[i % 2].fetch('/', { method: 'POST', headers: { 'idempotency-key': key } });
+            const statuses = (await Promise.all(Array.from({ length: 10 }, (_, i) => send(i)))).map(({ status }) => status).sort();
+            assert.deepEqual(statuses, [201, ...Array(9).fill(409)]);
+            for (const i of [0, 1]) {
+                const response = await send(i);
+                assert.deepEqual([response.status, await response.json(), response.headers.get('idempotency-replayed')], [201, 'จ่ายแล้ว', 'true']);
+                assert.match(response.headers.get('set-cookie'), /^a=1/);
+            }
+            assert.equal(runs, 1);
+        } finally {
+            await stopAll();
+        }
+    });
+
+    test('locks run out, and only their owner can change them', async () => {
+        const store = rapidfyJs.redisIdempotency(first.client, { prefix: 'own:' });
+        const a = { token: 'a', fingerprint: 'f' };
+        const b = { token: 'b', fingerprint: 'f' };
+        const ttl = async () => Number(await first.admin('PTTL', 'own:x'));
+
+        assert.equal(await store.start('x', a, 100), null);
+        assert.deepEqual(await store.start('x', b, 100), { fingerprint: 'f', answer: undefined });
+        await store.renew('x', 'b', 90000);
+        assert.ok(await ttl() <= 100);
+        await store.renew('x', 'a', 150);
+        await sleep(200);
+        assert.equal(await store.start('x', b, 5000), null); // The first server was gone for too long.
+        await store.release('x', 'a');
+        await store.save('x', { ...a, answer: { body: 'old' } }, 5000);
+        assert.deepEqual(await store.start('x', a, 100), { fingerprint: 'f', answer: undefined });
+        await store.save('x', { ...b, answer: { body: 'new' } }, 90000);
+        assert.deepEqual(await store.start('x', a, 100), { fingerprint: 'f', answer: { body: 'new' } });
+        assert.ok(await ttl() > 80000);
+        await store.release('x', 'b');
+        assert.equal(await first.admin('EXISTS', 'own:x'), 0);
+    });
+});
+
 for (const [driver, open] of Object.entries(REDIS)) describe(`WebSocket rooms with ${driver}`, () => {
     let redis;
     let clients;

@@ -333,6 +333,40 @@ describe('logs', () => {
         expect(print).toHaveBeenCalledTimes(1);
     });
 
+    test('a request over its time limit names the limit, and its late error is logged too', async () => {
+        const print = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const stream = output();
+        const target = await collector();
+        const app = rapidfyJs({ timeout: 50 }).observe({ logs: { stream }, traces: { endpoint: target.url } });
+        app.get('/slow', async (req) => {
+            await new Promise((resolve) => setTimeout(resolve, 120));
+            req.log.info('still running');
+            throw new Error('late');
+        });
+        const { fetch: get } = await start(app);
+        expect((await get('/slow')).status).toBe(503);
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        await finish();
+        const [limit, request, running, late] = stream.json();
+        expect(limit.err.message).toBe('The server took too long to answer');
+        expect(request).toMatchObject({ message: 'GET /slow 503', level: 'error' });
+        expect(running.trace_id).toBe(request.trace_id);
+        expect(late).toMatchObject({ trace_id: request.trace_id, err: { message: 'late' } });
+        expect(target.spans()[0]).toMatchObject({ status: { code: 2, message: 'The server took too long to answer' } });
+        expect(print).not.toHaveBeenCalled();
+    });
+
+    test('an answer that idempotency() keeps is measured, and its repetition too', async () => {
+        const app = rapidfyJs().observe({ logs: { stream: output() } });
+        const pay = jest.fn((req, res) => res.status(201).json({ ok: true }));
+        app.post('/pay', rapidfyJs.idempotency(), pay);
+        const { fetch: get } = await start(app);
+        for (let i = 0; i < 2; i++) expect((await get('/pay', { method: 'POST', headers: { 'Idempotency-Key': 'key-123456' } })).status).toBe(201);
+        await finish();
+        expect(pay).toHaveBeenCalledTimes(1);
+        expect(await app.metrics.text()).toContain('http_response_status_code="201",http_route="/pay",url_scheme="http"} 2');
+    });
+
     test('text for people keeps one line per entry and shows control characters', () => {
         const stream = output();
         const { log } = rapidfyJs().observe({ logs: { stream, format: 'text', level: 'debug' } });

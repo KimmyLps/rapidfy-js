@@ -112,3 +112,11 @@ app.metrics.onCollect(() => app.metrics.gauge('jobs').set(1)).text().then((text:
 app.observe({ trace: true });
 // @ts-expect-error Unknown log level.
 app.observe({ logs: { level: 'loud' } });
+
+app.get('/report', { timeout: 5000 }, async (req, res) => { res.json(await (await fetch('https://a.com', { signal: req.signal })).json()); });
+app.post('/pay', rapidfyJs.idempotency({ expiresIn: '7d', user: (req) => req.user.id, keepAnswer: (status) => status < 400 }), (req, res) => { res.json(req.idempotencyKey?.length); });
+app.use(rapidfyJs.idempotency({ required: false, store: rapidfyJs.redisIdempotency(createClient(), { prefix: 'pay:' }) }));
+rapidfyJs.idempotency({ store: rapidfyJs.redisIdempotency(new IORedis.Redis()) });
+rapidfyJs({ timeout: 30_000 });
+// @ts-expect-error A store needs all methods.
+rapidfyJs.idempotency({ store: { start: () => null } });

@@ -192,8 +192,8 @@ class SocketConnection {
                 return;
             }
             const { _observation: observation, settings } = this.req;
-            const isLogged = settings.logErrors === false || (observation && observation.logError(err, 'WebSocket'));
-            if (!isLogged) console.error(`[RapidfyJS] WebSocket ${this.req.url} failed:`, err);
+            const isLogged = settings.logErrors === false || (observation && observation.logError(err, `WebSocket ${this.req.pathname} failed`));
+            if (!isLogged) console.error('[RapidfyJS] WebSocket %s failed:', this.req.url, err);
             this.close(INTERNAL_ERROR, 'Internal Server Error');
         }
     }

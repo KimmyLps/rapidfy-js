@@ -54,11 +54,11 @@ class Observation {
         return active && active.root === this.span ? fn() : context.run(this.span, fn);
     }
 
-    /** Logs an error that nothing handled. @returns {boolean} false when logging is off. */
-    logError(err, what = this.req.method) {
+    /** Logs an error that the framework reports. @returns {boolean} false when logging is off. */
+    logError(err, message = `${this.req.method} ${this.req.pathname} failed`) {
         if (!this.observer.settings.logs.enabled) return false;
         this.isErrorLogged = true;
-        this.log.error(`${what} ${this.req.pathname} failed`, { err });
+        this.log.error(message, { err });
         return true;
     }
 
