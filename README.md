@@ -433,15 +433,7 @@ Set `NODE_ENV=production`, and protect `/docs` with `guard` if the API is not pu
 
 ## Contributing
 
-Report bugs and ideas in the [issues](https://github.com/KimmyLps/rapidfy-js/issues). To work on the code:
-
-```bash
-git clone https://github.com/KimmyLps/rapidfy-js.git
-cd rapidfy-js
-npm install
-npm test
-npm run dev   # Starts examples/v1 with documentation at http://localhost:3000/docs
-```
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the tests and how changes are merged. Report security problems privately, as the [security policy](SECURITY.md) describes.
 
 ## License
 
