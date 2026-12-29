@@ -54,7 +54,7 @@ app.ws('/chat/:room', (socket, req) => {
     req.params.missing;
     socket.join(room).onMessage((text) => socket.broadcast(room, { text })).onClose((code, reason) => reason.repeat(code));
 });
-app.ws('/a/:id', { json: true, maxPayload: '64kb', origin: ['https://a.com'] }, auth.requireLogin, (socket, req) => { socket.send(req.params.id); });
+app.ws('/a/:id', { json: true, maxPayload: '64kb', origin: ['https://a.com'] }, auth.requireLogin, (socket, req) => { auth.closeOnExpiry(socket); socket.join(7).send(req.params.id); });
 app.ws('/b', auth.requireLogin, auth.requireRole('admin'), (socket) => socket.close(4000, 'bye'));
 app.ws('/c', { heartbeat: 0 }, (socket) => { socket.send(Buffer.from('a')); });
 // @ts-expect-error Unknown option.

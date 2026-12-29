@@ -84,3 +84,12 @@ test('route schemas validate, convert text and reject with 400', async () => {
     const bad = await post('/x/a?page=0', { qty: '3' });
     expect([bad.status, Object.keys((await bad.json()).errors)]).toEqual([400, ['id', 'page', 'qty']]);
 });
+
+test('route schemas answer in the language of the application', async () => {
+    const app = rapidfyJs({ locale: 'th' });
+    app.use(rapidfyJs.json());
+    app.post('/', { schema: { body: { name: 'required' } } }, (req, res) => res.json(null));
+    const { post } = await start(app);
+    const { message, errors } = await (await post('/', {})).json();
+    expect([message, errors]).toEqual(['ข้อมูลที่ส่งมาไม่ผ่านการตรวจสอบ', { name: ['กรุณาระบุ Name'] }]);
+});

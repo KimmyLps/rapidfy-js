@@ -2,6 +2,15 @@
 
 ## 2.0.0 (beta)
 
+### Fixed since 2.0.0-beta.0
+
+- The `locale` application option also applies to routes with a `schema`. Before, only `req.validate()` used it.
+- The files of an upload are deleted when the request is refused afterwards, e.g. by validation or a login. Before, they stayed on the disk.
+- The documentation includes the `<field>_confirmation` that the `confirmed` rule needs, so trying such a route works.
+- `auth.closeOnExpiry(socket)` replaces the timer that the README suggested. That timer closed the connection at once with `loadUser`, or with a token that lasts longer than 24 days.
+- Rooms with a number and with the same number as text are one room.
+- An error answer to a request without a body no longer closes the connection.
+
 ### Security fixes
 
 - A single `GET //` request no longer crashes the process.

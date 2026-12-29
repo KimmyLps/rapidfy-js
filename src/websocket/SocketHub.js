@@ -7,6 +7,9 @@ function encode(data) {
     return { payload: Buffer.from(text), binary: false };
 }
 
+/** Ids are numbers in a database and text in a path, but mean the same room. */
+const toRoom = (name) => (typeof name === 'number' ? String(name) : name);
+
 /** The open WebSocket connections of one application, and the rooms they are in. */
 class SocketHub {
     constructor() {
@@ -27,12 +30,12 @@ class SocketHub {
 
     /** Connections in a room. */
     in(room) {
-        return [...(this._rooms.get(room) || [])];
+        return [...(this._rooms.get(toRoom(room)) || [])];
     }
 
     /**
      * Sends one message to everyone in a room.
-     * @param {string} room
+     * @param {string|number} room
      * @param {*} data - Objects become JSON.
      * @param {object} [options] - { except: socket }
      * @returns {number} How many connections it was sent to.
@@ -79,4 +82,4 @@ class SocketHub {
     }
 }
 
-module.exports = { SocketHub, encode };
+module.exports = { SocketHub, encode, toRoom };

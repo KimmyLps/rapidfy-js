@@ -101,6 +101,15 @@ describe('response', () => {
     });
 });
 
+test('an error keeps the connection open, unless a body is still arriving', async () => {
+    const app = create();
+    app.all('/', () => { throw new rapidfyJs.HttpError(403); });
+    const { fetch: request, raw } = await start(app);
+    expect((await request('/')).headers.get('connection')).toBe('keep-alive');
+    expect((await request('/none')).headers.get('connection')).toBe('keep-alive');
+    expect(await raw('POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 9\r\n\r\nhalf')).toMatch(/^HTTP\/1.1 403[^]*\r\nConnection: close\r\n/);
+});
+
 describe('files', () => {
     async function files() {
         const app = create();
@@ -229,6 +238,24 @@ describe('body parsers', () => {
         expect((await post('/', 'junk', { 'content-type': 'multipart/form-data' })).status).toBe(400);
         expect((await post('/', '--b\r\nbroken', { 'content-type': 'multipart/form-data; boundary=b' })).status).toBe(400);
         expect(fs.readdirSync(uploadDir)).toEqual([]);
+    });
+
+    test('files are deleted when the request is refused after the upload', async () => {
+        const uploadDir = path.join(folder, 'refused-later');
+        const app = create();
+        app.use(rapidfyJs.formData({ uploadDir }));
+        app.post('/schema', { schema: { body: { f: 'required|file|mimes:image/png' } } }, (req, res) => res.json(null));
+        app.post('/login', () => { throw new rapidfyJs.HttpError(401); });
+        app.post('/ok', (req, res) => res.json(null));
+        const { post } = await start(app);
+        const send = async (url) => {
+            const form = new FormData();
+            form.append('f', new Blob(['x'], { type: 'text/plain' }), 'f.txt');
+            return (await post(url, form, {})).status;
+        };
+        expect([await send('/ok'), await send('/schema'), await send('/login')]).toEqual([200, 400, 401]);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(fs.readdirSync(uploadDir)).toHaveLength(1);
     });
 
     test('an upload that is cut off is cleaned up', async () => {

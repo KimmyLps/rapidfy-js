@@ -200,6 +200,7 @@ Clients send the token as `Authorization: Bearer <token>`. Store passwords with 
 | `auth.requireLogin` | Sets `req.user` to the claims of the token, or answers 401 |
 | `auth.requireRole('admin', 'editor')` | Also answers 403 unless the user has one of the roles, in `user.roles` or `user.role` |
 | `auth.optionalLogin` | Lets visitors in with `req.user = null`; a wrong or expired token still gets 401 |
+| `auth.closeOnExpiry(socket, code, reason)` | Closes a [WebSocket](#websocket) when its token expires |
 | `auth.sign(claims, { expiresIn })`, `auth.verify(token)` | Create and check a token yourself |
 
 | Option | |
@@ -273,11 +274,13 @@ In the browser: `new WebSocket('wss://example.com/chat/1')`. Middleware runs bef
 | `heartbeat` | Milliseconds between checks that the client is still there (`30000`) |
 | `protocols` | Subprotocols, best first |
 
-Browsers cannot send an `Authorization` header with a WebSocket. Put the token in a cookie and read it with `getToken: (req) => req.bearerToken() || req.cookies.token`. Login is only checked when the connection opens, so close it yourself when the token ends or the user loses access:
+Browsers cannot send an `Authorization` header with a WebSocket. Put the token in a cookie and read it with `getToken: (req) => req.bearerToken() || req.cookies.token`. Login is only checked when the connection opens, so close the connection when the token ends, and with `socket.close()` when the user loses access:
 
 ```javascript
-const timer = setTimeout(() => socket.close(4001, 'Token expired'), req.user.exp * 1000 - Date.now());
-socket.onClose(() => clearTimeout(timer));
+app.ws('/chat/:room', auth.requireLogin, (socket, req) => {
+  auth.closeOnExpiry(socket); // Code 4001, "Token expired"
+  // ...
+});
 ```
 
 An error in a callback closes that connection only. Rooms live in the memory of one process, so a broadcast does not reach clients of another one. For a server of your own, such as HTTPS, add `server.on('upgrade', app.handleUpgrade)`.
@@ -328,8 +331,8 @@ app.register(require('rapidfy-plugin-mailer'), { from: 'shop@example.com' });
 | --- | --- |
 | `res.status(201).json(data)`, `res.send(data)`, `res.sendStatus(204)` | Send data; `send` takes text, buffers, streams and objects |
 | `res.redirect(url, status)` | Redirect, 302 by default |
-| `res.sendFile(name, { root, maxAge })`, `res.download(path, name)` | Send a file |
-| `res.cookie(name, value, { maxAge, signed })`, `res.clearCookie(name)` | Cookies are `HttpOnly` and `SameSite=Lax` unless you change it |
+| `res.sendFile(name, { root, maxAge })`, `res.download(path, name)` | Send a file; `maxAge` is in seconds |
+| `res.cookie(name, value, { maxAge, signed })`, `res.clearCookie(name)` | `maxAge` is in seconds. Cookies are `HttpOnly` and `SameSite=Lax` unless you change it |
 | `res.set(name, value)`, `res.type('json')`, `res.vary(name)` | Headers |
 
 Always pass `root` to `sendFile()` when the name comes from a client. It refuses paths outside that folder.
@@ -364,7 +367,13 @@ app.post('/photos', {
 });
 ```
 
-Several files in one field arrive as an array. Use `storage: 'memory'` to get `file.buffer` instead of a file on disk, and `autoCleanup: true` to delete the files after the response. The sender decides what `mimetype` says, so check the content too if it matters.
+A route checks its `schema` before its own middleware runs, so `formData()` has to come first, as above. If only users may upload, check the login before the files are read:
+
+```javascript
+app.use('/photos', auth.requireLogin, rapidfyJs.formData({ uploadDir }));
+```
+
+If the request is answered with an error, its files are deleted. Several files in one field arrive as an array. Use `storage: 'memory'` to get `file.buffer` instead of a file on disk, and `autoCleanup: true` to delete the files after the response. The sender decides what `mimetype` says, so check the content too if it matters.
 
 ## Errors
 

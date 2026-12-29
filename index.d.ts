@@ -174,10 +174,10 @@ declare namespace rapidfyJs {
         /** Text arrives as a string (or parsed, with `json: true`), bytes as a Buffer. */
         onMessage(callback: (data: any, info: { isBinary: boolean }) => unknown): this;
         onClose(callback: (code: number, reason: string) => unknown): this;
-        join(room: string): this;
-        leave(room: string): this;
+        join(room: string | number): this;
+        leave(room: string | number): this;
         /** Sends to everyone else in the room and returns how many that were. */
-        broadcast(room: string, data: SocketData): number;
+        broadcast(room: string | number, data: SocketData): number;
         /** 1000, or a code of your own from 4000 to 4999. */
         close(code?: number, reason?: string): void;
         terminate(): void;
@@ -185,8 +185,8 @@ declare namespace rapidfyJs {
 
     export interface Sockets extends Iterable<Socket> {
         readonly size: number;
-        in(room: string): Socket[];
-        broadcast(room: string, data: SocketData, options?: { except?: Socket }): number;
+        in(room: string | number): Socket[];
+        broadcast(room: string | number, data: SocketData, options?: { except?: Socket }): number;
     }
 
     export interface SocketOptions {
@@ -437,6 +437,8 @@ declare namespace rapidfyJs {
         readonly optionalLogin: Handler;
         /** Allows users who have at least one of the roles. */
         requireRole(...roles: Array<string | string[]>): Handler;
+        /** Closes a WebSocket when the token it was opened with expires; code 4001 by default. */
+        closeOnExpiry(socket: Socket, code?: number, reason?: string): void;
     }
     export function auth<User = any>(options: AuthOptions<User>): Auth;
     export function hashPassword(password: string): Promise<string>;

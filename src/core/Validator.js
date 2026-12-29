@@ -318,6 +318,9 @@ function addRule(name, check, message) {
     customMessages.set(name, message || messages.en.default);
 }
 
+/** The message of an answer that refuses a request. */
+const refusal = (locale) => (messages[locale || settings.locale] || messages.en).refused;
+
 /** Sets the language of error messages: 'en' or 'th'. Pass texts to add a new language. */
 function setLocale(locale, texts) {
     if (texts) messages[locale] = { ...messages.en, ...messages[locale], ...texts };
@@ -325,4 +328,4 @@ function setLocale(locale, texts) {
     settings.locale = locale;
 }
 
-module.exports = Object.assign(validateRequest, { compileRules, runRules, addRule, setLocale });
+module.exports = Object.assign(validateRequest, { compileRules, runRules, refusal, addRule, setLocale });

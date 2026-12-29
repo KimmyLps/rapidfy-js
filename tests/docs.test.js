@@ -3,6 +3,7 @@
 const path = require('path');
 const rapidfyJs = require('..');
 const { readAnnotations } = require('../src/docs/annotations');
+const { rulesToSchema } = require('../src/docs/openapi');
 const { start, stopAll } = require('./helpers');
 
 afterEach(stopAll);
@@ -91,4 +92,14 @@ test('every file the page and its stylesheet name is served', async () => {
     expect(files).toEqual(expect.arrayContaining(['app.js', 'style.css', 'icon.svg', 'anuphan-thai.woff2', 'jetbrains-mono.woff2']));
     for (const file of files) expect([file, (await request(`/docs/${file}`)).status]).toEqual([file, 200]);
     expect(page).not.toMatch(/ style=|<style/); // The content security policy blocks inline styles.
+});
+
+test('a confirmed field documents the confirmation it needs', () => {
+    const { properties, required } = rulesToSchema({ 'user.password': 'required|string|min:8|confirmed', pin: 'confirmed' });
+    const password = { type: 'string', minLength: 8 };
+    expect(properties.user).toEqual({ type: 'object', properties: { password, password_confirmation: password }, required: ['password', 'password_confirmation'] });
+    expect([Object.keys(properties).sort(), required]).toEqual([['pin', 'pin_confirmation', 'user'], undefined]);
+    const own = rulesToSchema({ pin_confirmation: 'required|string|size:4', pin: 'required|confirmed' });
+    expect(own.properties.pin_confirmation).toEqual({ type: 'string', minLength: 4, maxLength: 4 });
+    expect(own.required.sort()).toEqual(['pin', 'pin_confirmation']);
 });

@@ -71,7 +71,13 @@ function fieldSchema(entry) {
 /** Builds one object schema from rules, including nested fields such as "items.*.price". */
 function rulesToSchema(rules) {
     const root = { type: 'object', properties: {} };
-    const entries = compileRules(rules).sort((a, b) => a.keys.length - b.keys.length);
+    const declared = compileRules(rules);
+    // The "confirmed" rule needs a second field, which has to be sent although it has no rules of its own.
+    const confirmations = declared
+        .filter((entry) => entry.rules.some((rule) => rule.name === 'confirmed'))
+        .map((entry) => ({ ...entry, keys: [...entry.keys.slice(0, -1), `${entry.keys.at(-1)}_confirmation`] }))
+        .filter((entry) => !declared.some((other) => other.keys.join('.') === entry.keys.join('.')));
+    const entries = [...declared, ...confirmations].sort((a, b) => a.keys.length - b.keys.length);
     for (const entry of entries) {
         let node = root;
         entry.keys.forEach((key, i) => {

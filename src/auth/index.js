@@ -17,6 +17,8 @@ function toSecrets(secret) {
     return secrets;
 }
 
+const MAX_TIMER = 2 ** 31 - 1; // About 24 days. Node.js runs a longer timer at once.
+
 const defaultRoles = (user) => user.roles || user.role;
 
 function unauthorized(message, isInvalid) {
@@ -45,6 +47,8 @@ function auth(options = {}) {
     const lifetime = parseDuration(options.expiresIn === undefined ? '1h' : options.expiresIn, 'expiresIn');
     // Requests this login has checked. req.user is no proof, because any middleware can set it.
     const checked = new WeakMap();
+    // When the token of a request ends, in milliseconds; null for a visitor without one.
+    const expiry = new WeakMap();
 
     function sign(claims, { expiresIn } = {}) {
         if (claims === null || typeof claims !== 'object' || Array.isArray(claims)) throw new TypeError('sign() needs an object with claims');
@@ -76,6 +80,7 @@ function auth(options = {}) {
         const user = loadUser ? await loadUser(claims, req) : claims;
         if (!user) throw unauthorized('Invalid token', true);
         checked.set(req, user);
+        expiry.set(req, claims.exp * 1000);
         req.user = user;
         return user;
     }
@@ -95,8 +100,26 @@ function auth(options = {}) {
     async function optionalLogin(req, res, next) {
         const token = getToken(req);
         if (token) await login(req, token);
-        else req.user = null;
+        else {
+            req.user = null;
+            expiry.set(req, null);
+        }
         return next();
+    }
+
+    /** Closes a WebSocket when the token it was opened with expires. */
+    function closeOnExpiry(socket, code = 4001, reason = 'Token expired') {
+        const expiresAt = expiry.get(socket.req);
+        if (expiresAt === undefined) throw new TypeError('closeOnExpiry() needs a route with requireLogin, requireRole or optionalLogin of the same auth()');
+        if (expiresAt === null) return;
+        let timer;
+        const wait = () => {
+            const left = expiresAt - Date.now();
+            if (left <= 0) socket.close(code, reason);
+            else timer = setTimeout(wait, Math.min(left, MAX_TIMER));
+        };
+        wait();
+        socket.onClose(() => clearTimeout(timer));
     }
 
     function requireRole(...names) {
@@ -113,7 +136,7 @@ function auth(options = {}) {
         };
     }
 
-    return { sign, verify, requireLogin, optionalLogin, requireRole };
+    return { sign, verify, requireLogin, optionalLogin, requireRole, closeOnExpiry };
 }
 
 module.exports = auth;

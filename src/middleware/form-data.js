@@ -40,7 +40,8 @@ async function readStream(stream) {
  * @param {string[]} [options.allowedTypes] - e.g. ['image/png', 'image/*']. The browser reports the type, so
  *   check the content as well when it matters.
  * @param {(info: object) => string} [options.filename] - Chooses the stored name; default is a random one.
- * @param {boolean} [options.autoCleanup=false] - Delete the files when the response is done.
+ * @param {boolean} [options.autoCleanup=false] - Delete the files when the response is done. Files of a request
+ *   that is answered with an error are always deleted.
  */
 function formData(options = {}) {
     const config = { uploadDir: os.tmpdir(), storage: 'disk', maxFiles: 1, filename: uniqueName, ...options };
@@ -136,9 +137,11 @@ function formData(options = {}) {
             throw err;
         }
 
-        if (config.autoCleanup) {
-            res.on('close', () => removeFiles().catch((err) => console.error('[RapidfyJS] Could not delete uploads:', err)));
-        }
+        res.on('close', () => {
+            // After a refusal, e.g. by the validation or a login, nobody knows about the files any more.
+            if (!config.autoCleanup && res.statusCode < 400) return;
+            removeFiles().catch((err) => console.error('[RapidfyJS] Could not delete uploads:', err));
+        });
         req.body = body;
         req.files = files;
         return next();

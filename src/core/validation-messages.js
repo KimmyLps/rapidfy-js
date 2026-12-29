@@ -41,6 +41,7 @@ module.exports = {
         'between.array': '{field} must have between {param} items.',
         default: '{field} is invalid.',
         summary: 'Validation failed for one or more request sources.',
+        refused: 'Validation failed',
     },
     th: {
         required: 'กรุณาระบุ {field}',
@@ -81,5 +82,6 @@ module.exports = {
         'between.array': '{field} ต้องมีจำนวนระหว่าง {param} รายการ',
         default: '{field} ไม่ถูกต้อง',
         summary: 'ข้อมูลที่ส่งมาไม่ผ่านการตรวจสอบ',
+        refused: 'ข้อมูลที่ส่งมาไม่ผ่านการตรวจสอบ',
     },
 };

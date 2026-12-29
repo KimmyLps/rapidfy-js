@@ -1,7 +1,7 @@
 'use strict';
 
 const HttpError = require('./HttpError');
-const { compileRules, runRules } = require('./Validator');
+const { compileRules, runRules, refusal } = require('./Validator');
 
 const SOURCES = ['params', 'query', 'body'];
 
@@ -27,13 +27,14 @@ function createSchemaValidator(compiled) {
     return function validateSchema(req, res, next) {
         const valid = {};
         const errors = {};
+        const { locale } = req.settings;
         for (const source of sources) {
-            const result = runRules(req, [source], compiled[source]);
+            const result = runRules(req, [source], compiled[source], { locale });
             if (result.error) Object.assign(errors, result.errors);
             else valid[source] = result.validated;
         }
         if (Object.keys(errors).length > 0) {
-            throw new HttpError(400, 'Validation failed', { details: errors });
+            throw new HttpError(400, refusal(locale), { details: errors });
         }
         req.valid = valid;
         next();
