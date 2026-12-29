@@ -1,0 +1,121 @@
+'use strict';
+
+/**
+ * Runs against real servers: npm run test:databases
+ * CI starts them; .github/workflows/ci-package.yml shows the images, ports and passwords.
+ * It uses Node's test runner, because the MongoDB driver cannot connect from inside Jest.
+ */
+const assert = require('node:assert/strict');
+const { after, before, describe, test } = require('node:test');
+const { DatabaseManager } = require('../src/core/DatabaseManager');
+
+const host = process.env.DB_HOST || '127.0.0.1';
+const sql = { host, user: 'root', password: 'secret', database: 'rapidfy' };
+const SERVERS = {
+    mysql: { ...sql, port: 3306, connectionLimit: 3, allowPublicKeyRetrieval: true },
+    mariadb: { ...sql, port: 3307, connectionLimit: 3 },
+    postgres: { ...sql, user: 'postgres', port: 5432, max: 3 },
+    mongodb: { uri: `mongodb://${host}:27017/rapidfy`, options: { serverSelectionTimeoutMS: 2000 } },
+};
+
+let db;
+/** A server may still be starting. */
+async function connect(type) {
+    db = new DatabaseManager();
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await db.connect('default', type, SERVERS[type]);
+        } catch (err) {
+            if (attempt === 45) throw err;
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+    }
+}
+
+for (const type of ['mysql', 'mariadb']) describe(type, () => {
+    before(async () => {
+        await connect(type);
+        await db.query('DROP TABLE IF EXISTS people');
+        await db.query('CREATE TABLE people (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(50) CHARACTER SET utf8mb4 UNIQUE, tags JSON, visits INT DEFAULT 0)');
+        await db.query('INSERT INTO people (name, tags) VALUES (?, ?), (?, ?), (?, ?)', ['สมชาย 🎉', ['a', 'b'], 'Ann', null, 'What?', null]);
+    });
+    after(() => db.disconnectAll());
+
+    const names = async (text, values) => (await db.query(`SELECT name FROM people WHERE ${text} ORDER BY id`, values)).map((row) => row.name);
+
+    test('values keep their type', async () => {
+        const [row] = await db.query('SELECT * FROM people WHERE id = ?', [1]);
+        assert.deepEqual(row, { id: 1, name: 'สมชาย 🎉', tags: ['a', 'b'], visits: 0 });
+        assert.deepEqual(await db.query('SELECT id FROM people ORDER BY id LIMIT ? OFFSET ?', [1, 1]), [{ id: 2 }]);
+    });
+
+    test('IN takes a list', async () => {
+        assert.deepEqual(await names('id IN (?)', [[1, 2]]), ['สมชาย 🎉', 'Ann']);
+        assert.deepEqual(await names('id NOT IN ( ? ) AND visits = ?', [[1, 2], 0]), ['What?']);
+        assert.deepEqual(await names("name <> 'What?' /* ? */ AND id IN (?)", [[2, 3]]), ['Ann']);
+        assert.deepEqual(await names('id IN (?)', [[]]), []);
+        assert.deepEqual(await names('id NOT IN (?)', [[]]), []);
+        assert.deepEqual(await names('id IN (?)', [2]), ['Ann']);
+    });
+
+    test('transactions commit, roll back and wait for each other', async () => {
+        await assert.rejects(db.transaction(async (client) => {
+            await client.query('DELETE FROM people');
+            throw new Error('stop');
+        }), /stop/);
+        await Promise.all(Array.from({ length: 10 }, () => db.transaction((client) => client.query('UPDATE people SET visits = visits + 1 WHERE id = 2'))));
+        assert.deepEqual(await db.query('SELECT visits FROM people WHERE id = 2'), [{ visits: 10 }]);
+    });
+
+    test('a connection that the server closes is replaced', async () => {
+        await assert.rejects(db.transaction(async (client) => {
+            const [[{ id }]] = await client.query('SELECT CONNECTION_ID() AS id');
+            await db.connections.default.pool.query(`KILL ${id}`);
+            await client.query('SELECT 1');
+        }));
+        assert.deepEqual(await Promise.all([1, 2, 3, 4].map(() => db.query('SELECT 1 AS ok'))), Array(4).fill([{ ok: 1 }]));
+        assert.deepEqual(await db.health(), { default: true });
+    });
+
+    test('a wrong password is reported', async () => {
+        await assert.rejects(db.connect('other', type, { ...SERVERS[type], password: 'wrong' }), /Access denied/);
+    });
+});
+
+describe('postgres', () => {
+    before(() => connect('postgres'));
+    after(() => db.disconnectAll());
+
+    test('queries and transactions', async () => {
+        await db.pgQuery('DROP TABLE IF EXISTS people');
+        await db.pgQuery('CREATE TABLE people (id SERIAL PRIMARY KEY, name TEXT)');
+        await db.transaction((client) => client.query('INSERT INTO people (name) VALUES ($1)', ['สมชาย']));
+        await assert.rejects(db.transaction(async (client) => {
+            await client.query('DELETE FROM people');
+            throw new Error('stop');
+        }), /stop/);
+        assert.deepEqual(await db.pgQuery('SELECT * FROM people WHERE id = ANY($1)', [[1, 2]]), [{ id: 1, name: 'สมชาย' }]);
+        assert.deepEqual(await db.health(), { default: true });
+    });
+});
+
+describe('mongodb', () => {
+    before(() => connect('mongodb'));
+    after(() => db.disconnectAll());
+
+    test('reads and writes the database of the connection string', async () => {
+        assert.deepEqual(db.getMongoDb().databaseName, 'rapidfy');
+        const people = db.getMongoDb().collection('people');
+        await people.deleteMany({});
+        await people.insertMany([{ name: 'สมชาย' }, { name: 'Ann' }]);
+        await people.updateOne({ name: 'Ann' }, { $inc: { visits: 1 } });
+        assert.deepEqual(await people.find({}, { projection: { _id: 0 } }).toArray(), [{ name: 'สมชาย' }, { name: 'Ann', visits: 1 }]);
+        assert.deepEqual(await db.health(), { default: true });
+        await assert.rejects(db.transaction(async () => {}), /only supported for SQL/);
+    });
+
+    test('a missing address or server is reported', async () => {
+        await assert.rejects(db.connect('other', 'mongodb', {}), /needs a connection string/);
+        await assert.rejects(db.connect('other', 'mongodb', { uri: `mongodb://${host}:1`, options: { serverSelectionTimeoutMS: 300 } }), /ECONNREFUSED/);
+    });
+});

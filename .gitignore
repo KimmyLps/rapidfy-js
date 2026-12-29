@@ -1,5 +1,7 @@
 node_modules
 dist
+coverage
+uploads
 
 **.log
 **.log.*
@@ -8,6 +10,4 @@ dist
 **.env.*
 
 .vscode/
-package-lock.json
-.eslintrc.json
 .vscode/

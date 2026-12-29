@@ -1,21 +1,49 @@
-// src/core/ApplicationFactory.js
+'use strict';
 
 const Application = require('./Application');
-const { Router: createRouter } = require('./Router');
+const HttpError = require('./HttpError');
+const dbManager = require('./DatabaseManager');
+const { Router } = require('./Router');
+const { addRule, setLocale } = require('./Validator');
+const bodyParsers = require('../middleware/body-parsers');
 
-function createApplication() {
-    const app = new Application();
-    return app;
+/**
+ * Creates an application.
+ * @param {object} [options] - { trustProxy, cookieSecret, etag, locale, logErrors, devErrors }
+ */
+function createApplication(options) {
+    return new Application(options);
 }
 
-// Attach static middleware methods (Proxies from Application.js)
-createApplication.cors = Application.cors;
-createApplication.json = Application.json;
-createApplication.urlencoded = Application.urlencoded;
-createApplication.xml = Application.xml;
-createApplication.formData = Application.formData;
+module.exports = Object.assign(createApplication, {
+    Router,
+    HttpError,
 
-// Attach Router Factory
-createApplication.Router = createRouter;
+    // Middleware
+    json: bodyParsers.json,
+    urlencoded: bodyParsers.urlencoded,
+    xml: bodyParsers.xml,
+    text: bodyParsers.text,
+    raw: bodyParsers.raw,
+    formData: require('../middleware/form-data'),
+    cors: require('../middleware/cors'),
+    static: require('../middleware/static'),
+    logger: require('../middleware/logger'),
+    requestId: require('../middleware/request-id'),
+    secureHeaders: require('../middleware/secure-headers'),
+    rateLimit: require('../middleware/rate-limit'),
+    compress: require('../middleware/compress'),
 
-module.exports = createApplication;
+    // Validation
+    addRule,
+    setLocale,
+
+    // Databases
+    db: dbManager,
+    connectDB: (name, type, config) => dbManager.connect(name, type, config),
+    disconnectDB: (name) => (name === undefined ? dbManager.disconnectAll() : dbManager.disconnect(name)),
+    query: (sql, values, name) => dbManager.query(sql, values, name), // For MySQL/MariaDB
+    pgQuery: (text, values, name) => dbManager.pgQuery(text, values, name), // For PostgreSQL
+    mongoDB: (dbName, name) => dbManager.getMongoDb(dbName, name),
+    transaction: (callback, name) => dbManager.transaction(callback, name),
+});

@@ -1,0 +1,53 @@
+# Changelog
+
+## 2.0.0 (beta)
+
+### Security fixes
+
+- A single `GET //` request no longer crashes the process.
+- Middleware added with `router.use()` now runs. Before, it was silently skipped, so a guard such as an authentication check on a router protected nothing.
+- `app.use('/path', middleware)` works. Before, it made every request fail with status 500.
+- CORS no longer combines "any origin" with credentials, which let every website read responses with a visitor's cookies.
+- Request bodies are limited to 1 MB by default. Before, there was no limit.
+- Uploads get a random file name, so two files with the same name no longer overwrite each other. Files over the size limit are rejected instead of being cut off silently.
+- `__proto__` keys in JSON, query strings and forms are dropped, and XML with a DOCTYPE is refused.
+- Messages of unexpected errors are hidden when `NODE_ENV=production`.
+
+### Added
+
+- API documentation generated from the routes: `app.docs()`.
+- Route options with `schema`: the request is validated, converted and documented from one definition.
+- Middleware: `static`, `secureHeaders`, `rateLimit`, `compress`, `logger`, `requestId`, `text`, `raw`.
+- Routing: nested routers, `group()`, `route()`, wildcards, optional and constrained parameters, automatic `HEAD`, `OPTIONS` and 405 answers.
+- Error middleware, `app.onError()`, `app.onNotFound()` and `HttpError`.
+- `app.close()`, `app.onClose()` and `app.enableGracefulShutdown()`.
+- Requests: `ip`, `cookies`, `signedCookies`, `accepts()`, `get()`. Responses: `cookie()`, `download()`, `sse()`, `sendStatus()`, `type()`, `set()`, `vary()`; byte ranges and caching for files.
+- Validation: nested fields, 20 new rules, custom rules, and messages in English and Thai.
+- `connectDB`, `query`, `pgQuery`, `mongoDB`, `transaction` and `disconnectDB` are available on the package, as the README always said.
+- TypeScript types, and `npx rapidfy-js new <folder>` to create a project.
+
+### Changed: check these when you upgrade from 1.x
+
+| Before | Now |
+| --- | --- |
+| Node.js 16 | Node.js 20 or newer |
+| Database drivers were installed with the framework | Install the one you use: `npm install pg`, `mysql2` or `mongodb` |
+| Wrong method on a known path: 404 | 405 with an `Allow` header |
+| `req.params.name` was still encoded (`a%20b`) | Decoded (`a b`) |
+| `?a=1&a=2` gave `'2'` | Gives `['1', '2']` |
+| Unknown validation rules printed a warning | They throw an error |
+| `max` and `min` ignored numbers and lists | They compare the value of numbers and the length of lists |
+| Messages such as `The Name field failed the required validation.` | `Name is required.`, or your own text |
+| `cors({ credentials: true })` allowed every origin | It throws until you set `origin` |
+| Uploads were stored under their original name | `file.tempFilePath` has a random name; set `filename` to choose your own |
+| Extra or oversized files were dropped or cut off | The request fails with 413 |
+| `app.use('/a', router)` ignored the router's own `prefix` | Both are combined |
+| `res.send(buffer)` was sent as `text/html` | `application/octet-stream`; call `res.type()` first to change it |
+
+### Fixed
+
+- `date_format` accepts formats such as `DD/MM/YYYY` and `HH:mm`, and rejects dates that do not exist.
+- `query()` with an array in `IN (?)` returns the matching rows. Before, the driver compared with the text of the array, so it matched nothing.
+- PostgreSQL transactions called a method that the driver does not have.
+- Passwords that contain `:` in `req.basicAuth()`, characters split between network packets in bodies, and Thai text without a charset.
+- Calling `next()` in the last handler answers 404 instead of leaving the request open.

@@ -1,215 +1,328 @@
-// src/core/Validator.js (Pure JS Implementation)
+'use strict';
 
-const Validators = {
-    /**
-     * Checks if a value is present (not null, undefined, or empty string/array).
-     * Rule: required
-     */
+const net = require('net');
+const parseBytes = require('../utils/bytes');
+const messages = require('./validation-messages');
+
+const isFile = (value) => value !== null && typeof value === 'object' && typeof value.mimetype === 'string' && typeof value.size === 'number';
+
+/** What a size rule measures: text length, numeric value, list length or file size. */
+function measure(value) {
+    if (typeof value === 'string') return { kind: 'string', size: value.length };
+    if (typeof value === 'number') return { kind: 'number', size: value };
+    if (Array.isArray(value)) return { kind: 'array', size: value.length };
+    if (isFile(value)) return { kind: 'file', size: value.size };
+    return null;
+}
+
+function compareSize(value, param, compare) {
+    const measured = measure(value);
+    if (!measured) return true;
+    return compare(measured.size, measured.kind === 'file' ? parseBytes(param) : Number(param));
+}
+
+const isListed = (value, param) => param.split(',').some((option) => option.trim() === String(value));
+
+const DATE_PARTS = { YYYY: 4, YY: 2, MM: 2, DD: 2, HH: 2, mm: 2, ss: 2 };
+
+function matchesDateFormat(value, format) {
+    if (typeof value !== 'string') return false;
+    const names = [];
+    const source = format
+        .replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')
+        .replace(/YYYY|YY|MM|DD|HH|mm|ss/g, (name) => {
+            names.push(name);
+            return `(\\d{${DATE_PARTS[name]}})`;
+        });
+    const match = new RegExp(`^${source}$`).exec(value);
+    if (!match) return false;
+
+    const part = (name, fallback) => (names.includes(name) ? Number(match[names.indexOf(name) + 1]) : fallback);
+    const year = part('YYYY', names.includes('YY') ? 2000 + part('YY') : 2000);
+    const month = part('MM', 1);
+    const day = part('DD', 1);
+    // Day 0 of the next month is the last day of this one, which also covers leap years.
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return month >= 1 && month <= 12 && day >= 1 && day <= lastDay
+        && part('HH', 0) <= 23 && part('mm', 0) <= 59 && part('ss', 0) <= 59;
+}
+
+function isHttpUrl(value) {
+    if (typeof value !== 'string') return false;
+    try {
+        return ['http:', 'https:'].includes(new URL(value).protocol);
+    } catch {
+        return false;
+    }
+}
+
+/** Rule name -> (value, param, context) => boolean. */
+const rules = {
     required: (value) => {
         if (value === null || value === undefined) return false;
-        if (typeof value === 'string' && value.trim() === '') return false;
-        if (Array.isArray(value) && value.length === 0) return false;
-        if (typeof value === 'object' && Object.keys(value).length === 0) return false;
-        if (value instanceof File && value.size === 0) return false;
-        if (value instanceof ArrayBuffer && value.byteLength === 0) return false;
-        if (value instanceof DataView && value.byteLength === 0) return false;
-        if (value instanceof Blob && value.size === 0) return false;
-        if (typeof value === 'number' && isNaN(value)) return false;
+        if (typeof value === 'string') return value.trim() !== '';
+        if (typeof value === 'number') return !Number.isNaN(value);
+        if (Array.isArray(value)) return value.length > 0;
+        if (typeof value === 'object') return Object.keys(value).length > 0;
         return true;
     },
-
-    /**
-     * Checks if a value is a valid email format.
-     * Rule: email
-     */
-    email: (value) => {
-        if (typeof value !== 'string') return false;
-        // Basic regex check for email validity
-        return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value); 
+    nullable: () => true,
+    string: (value) => typeof value === 'string',
+    numeric: (value) => typeof value === 'number' && Number.isFinite(value),
+    integer: (value) => Number.isInteger(value),
+    boolean: (value) => typeof value === 'boolean',
+    array: (value) => Array.isArray(value),
+    object: (value) => value !== null && typeof value === 'object' && !Array.isArray(value),
+    email: (value) => typeof value === 'string' && value.length <= 254 && /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(value),
+    url: isHttpUrl,
+    uuid: (value) => typeof value === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value),
+    ip: (value) => typeof value === 'string' && net.isIP(value) !== 0,
+    alpha: (value) => typeof value === 'string' && /^[\p{L}\p{M}]+$/u.test(value),
+    alpha_num: (value) => typeof value === 'string' && /^[\p{L}\p{M}\p{N}]+$/u.test(value),
+    date: (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)
+        && matchesDateFormat(value.slice(0, 10), 'YYYY-MM-DD') && !Number.isNaN(Date.parse(value)),
+    date_format: matchesDateFormat,
+    regex: (value, param, { regex }) => {
+        regex.lastIndex = 0;
+        return typeof value === 'string' && regex.test(value);
     },
-
-    /**
-     * Checks if a value is a string.
-     * Rule: string
-     */
-    string: (value) => {
-        return typeof value === 'string';
+    in: (value, param) => (Array.isArray(value) ? value : [value]).every((item) => isListed(item, param)),
+    not_in: (value, param) => (Array.isArray(value) ? value : [value]).every((item) => !isListed(item, param)),
+    same: (value, param, { data }) => value === readPath(data, param),
+    confirmed: (value, param, { data, field }) => value === readPath(data, `${field}_confirmation`),
+    min: (value, param) => compareSize(value, param, (size, limit) => size >= limit),
+    max: (value, param) => compareSize(value, param, (size, limit) => size <= limit),
+    size: (value, param) => compareSize(value, param, (size, limit) => size === limit),
+    between: (value, param) => {
+        const [low, high] = param.split(',');
+        return compareSize(value, low, (size, limit) => size >= limit) && compareSize(value, high, (size, limit) => size <= limit);
     },
-
-    /**
-     * Checks if a value is a numeric.
-     * Rule: numeric
-     */
-    numeric: (value) => {
-        return typeof value === 'number' && !isNaN(value);
-    },
-
-    /**
-     * Checks if string length is less than or equal to the defined size.
-     * Rule: max:size
-     */
-    max: (value, size) => {
-        if (typeof value !== 'string') return true; // Only validate if it's a string
-        return value.length <= parseInt(size);
-    },
-
-    /**
-     * Checks if string length is greater than or equal to the defined size.
-     * Rule: min:size
-     */
-    min: (value, size) => {
-        if (typeof value !== 'string') return true; 
-        return value.length >= parseInt(size);
-    },
-    
-    /**
-     * Checks if a value is a string and matches the specified date format structure.
-     * Rule: date_format:format (e.g., date_format:YYYY-MM-DD)
-     * NOTE: This is a basic implementation using regex for structure check 
-     * and Date object for general validity check, suitable for minimal dependencies.
-     */
-    date_format: (value, format) => {
-        if (typeof value !== 'string') return false;
-        if (!format) return false; // Must provide a format string
-
-        let regexPattern;
-
-        // 1. Create a Regular Expression based on the defined format structure.
-        try {
-             // 1.1. Escape delimiters in the format (e.g., '-' to '\-').
-             const escapedFormat = format.replace(/([\/.-])/g, '\\$1');
-             
-             // 1.2. Convert date components to digit patterns (e.g., YYYY -> \d{4}).
-             let pattern = escapedFormat
-                .replace('YYYY', '\\d{4}') 
-                .replace('YY', '\\d{2}')   
-                .replace('MM', '\\d{2}')   
-                .replace('DD', '\\d{2}')   
-                .replace('HH', '\\d{2}')   
-                .replace('mm', '\\d{2}')   
-                .replace('ss', '\\d{2}');  
-                
-             // 1.3. Final regex for strict matching of the whole string.
-             regexPattern = new RegExp(`^${pattern}$`);
-
-        } catch (e) {
-            console.error(`[RapidfyJS Validation Error] Invalid date format pattern: ${format}`, e);
-            return false;
-        }
-
-
-        // 2. Check the string structure using Regex.
-        if (!regexPattern.test(value)) {
-            return false;
-        }
-
-        // 3. Check general date validity (prevents dates like 2023-99-99).
-        // This relies on the JavaScript built-in Date parsing logic.
-        const date = new Date(value);
-        
-        // Check if the date is invalid (NaN)
-        return !isNaN(date.getTime());
-    },
+    file: (value) => (Array.isArray(value) ? value : [value]).every(isFile),
+    mimes: (value, param) => (Array.isArray(value) ? value : [value]).every((file) => isFile(file)
+        && param.split(',').some((type) => (type.trim().endsWith('/*')
+            ? file.mimetype.startsWith(type.trim().slice(0, -1))
+            : file.mimetype === type.trim()))),
 };
 
+const NEEDS_PARAM = new Set(['date_format', 'regex', 'in', 'not_in', 'same', 'min', 'max', 'size', 'between', 'mimes']);
+const customMessages = new Map();
+const settings = { locale: 'en' };
+
+// ----------------------------------------------------
+// Reading and writing nested fields ("address.city", "items.*.price")
 // ----------------------------------------------------
 
-/**
- * Helper function to format field names for display (e.g., 'shipping_detail' -> 'Shipping Detail').
- * @param {string} fieldName - The raw field name (e.g., 'firstName', 'shipping_detail').
- * @returns {string} The formatted field name.
- */
-function formatFieldName(fieldName) {
-    if (typeof fieldName !== 'string' || fieldName.length === 0) {
-        return '';
+const hasOwn = (object, key) => object !== null && typeof object === 'object' && Object.prototype.hasOwnProperty.call(object, key);
+
+function readPath(data, path) {
+    let current = data;
+    for (const key of path.split('.')) {
+        if (!hasOwn(current, key)) return undefined;
+        current = current[key];
     }
+    return current;
+}
 
-    // 1. Convert snake_case (shipping_detail) or kebab-case to spaces.
-    let formatted = fieldName.replace(/[-_]/g, ' ');
+function writePath(target, keys, value, source) {
+    let from = source;
+    let to = target;
+    for (let i = 0; i < keys.length - 1; i++) {
+        from = from[keys[i]];
+        if (!hasOwn(to, keys[i])) to[keys[i]] = Array.isArray(from) ? [] : {};
+        to = to[keys[i]];
+    }
+    to[keys[keys.length - 1]] = value;
+}
 
-    // 2. Handle camelCase (firstName, shippingDetail) by inserting space before new capitals.
-    formatted = formatted.replace(/([A-Z])/g, ' $1');
-    
-    // 3. Trim whitespace and ensure only one space separates words.
-    formatted = formatted.trim().replace(/\s+/g, ' ');
-
-    // 4. Capitalize the first letter of the resulting string.
-    return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+/** Replaces each "*" with the indexes that exist in the data. */
+function expandPath(data, keys) {
+    let paths = [[]];
+    for (const key of keys) {
+        if (key !== '*') {
+            paths.forEach((path) => path.push(key));
+            continue;
+        }
+        paths = paths.flatMap((path) => {
+            const list = path.length ? readPath(data, path.join('.')) : data;
+            return Array.isArray(list) ? list.map((_, i) => [...path, String(i)]) : [];
+        });
+    }
+    return paths;
 }
 
 // ----------------------------------------------------
+// Compiling and running
+// ----------------------------------------------------
+
+function parseRule(field, rule) {
+    if (rule instanceof RegExp) return { name: 'regex', param: String(rule), regex: rule };
+    if (typeof rule === 'function') return { name: 'custom', check: rule };
+    if (typeof rule !== 'string') throw new TypeError(`Invalid rule for '${field}'`);
+
+    const colon = rule.indexOf(':');
+    const name = (colon === -1 ? rule : rule.slice(0, colon)).trim();
+    const param = colon === -1 ? undefined : rule.slice(colon + 1);
+    if (!Object.prototype.hasOwnProperty.call(rules, name)) throw new TypeError(`Unknown validation rule '${name}' for '${field}'`);
+    if (NEEDS_PARAM.has(name) && !param) throw new TypeError(`Validation rule '${name}' for '${field}' needs a value, e.g. '${name}:...'`);
+
+    const parsed = { name, param };
+    if (name === 'regex') {
+        const literal = /^\/(.*)\/([a-z]*)$/.exec(param);
+        parsed.regex = literal ? new RegExp(literal[1], literal[2]) : new RegExp(param);
+    }
+    return parsed;
+}
 
 /**
- * Executes string-based validation against the given request sources.
+ * Turns `{ name: 'required|string|max:255' }` into a list of checks.
+ * Use an array instead of a string when a rule itself contains "|".
  */
-function validateRequest(req, sources, rules) {
-    let dataToValidate = {};
-    const errors = {};
+function compileRules(definition) {
+    const fields = Object.keys(definition);
+    return Object.entries(definition).map(([field, value]) => {
+        const list = (Array.isArray(value) ? value : typeof value === 'string' ? value.split('|') : [value])
+            .filter((rule) => rule !== '')
+            .map((rule) => parseRule(field, rule));
+        const names = list.map((rule) => rule.name);
+        return {
+            field,
+            keys: field.split('.'),
+            rules: list,
+            hasChildren: fields.some((other) => other.startsWith(`${field}.`)),
+            required: names.includes('required'),
+            nullable: names.includes('nullable'),
+            isFile: names.includes('file') || names.includes('mimes'),
+            coerceTo: ['integer', 'numeric', 'boolean', 'array'].find((name) => names.includes(name)) || null,
+        };
+    });
+}
 
-    // 1. Collect Data from Specified Sources
+/** Query strings, URL parameters and HTML forms only carry text, so typed rules convert it first. */
+function coerce(value, type) {
+    if (type === 'array') return value === undefined || Array.isArray(value) ? value : [value];
+    if (typeof value !== 'string') return value;
+    if (type === 'boolean') {
+        if (value === 'true' || value === '1') return true;
+        if (value === 'false' || value === '0') return false;
+        return value;
+    }
+    return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(value.trim()) ? Number(value) : value;
+}
+
+function isTextSource(req, source) {
+    if (source !== 'body') return true;
+    return /^(application\/x-www-form-urlencoded|multipart\/form-data)/i.test((req.headers && req.headers['content-type']) || '');
+}
+
+/** 'shipping_detail' and 'shippingDetail' both become 'Shipping detail'. */
+function formatFieldName(field) {
+    const words = field.replace(/[-_.]/g, ' ').replace(/([a-z\d])([A-Z])/g, '$1 $2').trim().replace(/\s+/g, ' ').toLowerCase();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function buildMessage(field, pattern, rule, value, options) {
+    const custom = options.messages || {};
+    const locale = messages[options.locale || settings.locale] || messages.en;
+    const measured = measure(value);
+    const template = custom[`${pattern}.${rule.name}`] || custom[pattern] || customMessages.get(rule.name)
+        || locale[rule.name] || (measured && locale[`${rule.name}.${measured.kind}`]) || locale.default;
+    const label = (options.labels && options.labels[pattern]) || formatFieldName(field);
+    const param = rule.name === 'between' ? rule.param.replace(',', ' - ') : rule.param;
+    return template.replace(/\{field\}/g, () => label).replace(/\{param\}/g, () => param);
+}
+
+function runRules(req, sources, compiled, options = {}) {
+    const data = {};
+    const text = {};
     for (const source of sources) {
-        if (req[source]) {
-            // Merge all data sources
-            dataToValidate = { ...dataToValidate, ...req[source] };
+        const values = req[source];
+        if (!values || typeof values !== 'object') continue;
+        const isText = isTextSource(req, source);
+        for (const key of Object.keys(values)) {
+            if (key === '__proto__') continue;
+            data[key] = values[key];
+            text[key] = isText;
         }
     }
 
-    // 2. Execute Validation
-    for (const field in rules) {
-        const ruleString = rules[field]; 
-        const ruleParts = ruleString.split('|');
-        const value = dataToValidate[field];
-        
-        for (const rulePart of ruleParts) {
-            let [ruleName, ruleParam] = rulePart.split(':');
-            
-            // Skip checks if the value is optional and not present, unless the rule is 'required'.
-            if (!Validators.required(value) && ruleName !== 'required') {
+    const errors = {};
+    const validated = {};
+
+    for (const entry of compiled) {
+        for (const keys of expandPath(data, entry.keys)) {
+            const field = keys.join('.');
+            let value = readPath(data, field);
+            if (entry.isFile && value === undefined && req.files) value = readPath(req.files, field);
+            if (entry.coerceTo && text[keys[0]]) value = coerce(value, entry.coerceTo);
+
+            if (value === null && entry.nullable) {
+                writePath(validated, keys, null, data);
                 continue;
             }
 
-            // Execute the Validator function
-            if (Validators[ruleName]) {
-                const isValid = Validators[ruleName](value, ruleParam);
-                
-                if (!isValid) {
-                    // Validation Failed: Store the Error
-                    if (!errors[field]) {
-                        errors[field] = [];
+            const present = rules.required(value);
+            let failure = null;
+            if (!present && entry.required) {
+                failure = buildMessage(field, entry.field, { name: 'required' }, value, options);
+            } else if (present || (value !== null && typeof value === 'object')) {
+                // Empty strings count as "not filled in", but [] and {} still have to follow the rules.
+                const context = { data, field, req };
+                for (const rule of entry.rules) {
+                    if (rule.name === 'custom') {
+                        // A custom function returns true, or a message explaining the problem.
+                        const outcome = rule.check(value, context);
+                        if (outcome !== true) failure = typeof outcome === 'string' ? outcome : buildMessage(field, entry.field, rule, value, options);
+                    } else if (!rules[rule.name](value, rule.param, { ...context, regex: rule.regex })) {
+                        failure = buildMessage(field, entry.field, rule, value, options);
                     }
-                    
-                    // Use the formatted field name for user-friendly display
-                    const readableFieldName = formatFieldName(field);
-                    errors[field].push(`The ${readableFieldName} field failed the ${ruleName} validation.`);
-                    
-                    break; // Stop checking this field after the first failure
+                    if (failure) break; // Report one problem per field at a time.
                 }
-            } else {
-                // Warn if an unknown rule is encountered
-                console.warn(`[RapidfyJS Validation] Unknown rule: ${ruleName}`);
+            }
+
+            if (failure) errors[field] = [failure];
+            else if (value !== undefined) {
+                // When nested fields have rules of their own, only those fields are copied. Copying the
+                // whole object would let undeclared keys through.
+                const container = entry.hasChildren && typeof value === 'object' && value !== null;
+                if (!container) writePath(validated, keys, value, data);
+                else if (readPath(validated, field) === undefined) writePath(validated, keys, Array.isArray(value) ? [] : {}, data);
             }
         }
     }
 
     if (Object.keys(errors).length > 0) {
-        // Validation Failed
-        return { 
-            error: true, 
-            errors: errors, 
-            message: "Validation failed for one or more request sources."
-        };
+        const locale = messages[options.locale || settings.locale] || messages.en;
+        return { error: true, errors, message: locale.summary };
     }
-
-    // Success: Return clean data (only fields defined in rules)
-    const validated = {};
-    for (const field in rules) {
-        validated[field] = dataToValidate[field];
-    }
-
-    return { 
-        error: false, 
-        validated: validated 
-    };
+    return { error: false, validated };
 }
 
-module.exports = validateRequest;
+/**
+ * Validates request data against string rules.
+ * @param {object} req
+ * @param {string|string[]} sources - Any of 'body', 'params', 'query'.
+ * @param {object} definition - e.g. { email: 'required|email', 'items.*.qty': 'integer|min:1' }
+ * @param {object} [options] - { messages, labels, locale }
+ * @returns {{ error: boolean, errors?: object, validated?: object, message?: string }}
+ */
+function validateRequest(req, sources, definition, options) {
+    return runRules(req, [].concat(sources), compileRules(definition), options);
+}
+
+/** Adds a reusable rule: addRule('slug', (value) => /^[a-z-]+$/.test(value), '{field} must be a slug.') */
+function addRule(name, check, message) {
+    if (!/^\w+$/.test(name)) throw new TypeError('Rule names may only contain letters, digits and "_"');
+    if (typeof check !== 'function') throw new TypeError(`Rule '${name}' needs a function`);
+    if (Object.prototype.hasOwnProperty.call(rules, name) && !customMessages.has(name)) throw new Error(`Rule '${name}' is built in`);
+    rules[name] = check;
+    customMessages.set(name, message || messages.en.default);
+}
+
+/** Sets the language of error messages: 'en' or 'th'. Pass texts to add a new language. */
+function setLocale(locale, texts) {
+    if (texts) messages[locale] = { ...messages.en, ...messages[locale], ...texts };
+    if (!messages[locale]) throw new Error(`Unknown locale '${locale}'`);
+    settings.locale = locale;
+}
+
+module.exports = Object.assign(validateRequest, { compileRules, runRules, addRule, setLocale });

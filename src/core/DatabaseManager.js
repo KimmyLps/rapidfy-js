@@ -1,205 +1,214 @@
-// src/core/DatabaseManager.js
+'use strict';
 
-const mysql = require('mysql2/promise');
-const { MongoClient } = require('mongodb');
-const { Pool } = require('pg');
+const TYPES = {
+    mysql: 'mysql', mariadb: 'mysql',
+    postgresql: 'postgresql', postgres: 'postgresql', pg: 'postgresql',
+    mongodb: 'mongodb', mongo: 'mongodb',
+};
+const DRIVERS = { mysql: 'mysql2', postgresql: 'pg', mongodb: 'mongodb' };
 
-// Class สำหรับเก็บ Connection และจัดการ Instances
+/** Drivers are optional and only loaded when they are used, which keeps start-up fast. */
+function loadDriver(type) {
+    try {
+        switch (type) {
+            case 'mysql': return require('mysql2/promise');
+            case 'postgresql': return require('pg');
+            default: return require('mongodb');
+        }
+    } catch (err) {
+        if (err.code !== 'MODULE_NOT_FOUND') throw err;
+        throw new Error(`[RapidfyJS DB] The driver for ${type} is not installed. Run: npm install ${DRIVERS[type]}`, { cause: err });
+    }
+}
+
+/**
+ * A prepared statement sends an array as JSON text, so `IN (?)` would silently match nothing and
+ * `NOT IN (?)` everything. Gives every item of such an array its own placeholder.
+ */
+function expandLists(sql, values) {
+    if (!Array.isArray(values) || !values.some(Array.isArray)) return [sql, values];
+    const expanded = [];
+    let index = 0;
+    // Strings, quoted names and comments come first, because a ? inside them is not a placeholder.
+    const tokens = /'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|`(?:[^`]|``)*`|\/\*[\s\S]*?\*\/|--\s[^\n]*|#[^\n]*|(\bIN\s*\(\s*)\?(?=\s*\))|\?/gi;
+    const text = sql.replace(tokens, (token, list) => {
+        if (list === undefined && token !== '?') return token;
+        const value = values[index++];
+        if (list === undefined || !Array.isArray(value)) {
+            expanded.push(value);
+            return token;
+        }
+        expanded.push(...value);
+        return list + (value.length ? value.map(() => '?').join(', ') : 'NULL'); // NULL matches no row.
+    });
+    return [text, [...expanded, ...values.slice(index)]];
+}
+
 class DatabaseManager {
-    constructor() {
-        this.connections = {}; // { 'mysql': mysqlConnection, 'mongodb': mongoClient, 'postgres': pgPool }
+    constructor(load = loadDriver) {
+        this.connections = {};
+        this.pending = new Map();
+        this.load = load;
     }
 
     /**
-     * Initializes and stores a database connection.
-     * @param {string} name - Connection name (e.g., 'mysql', 'mongo', 'postgres').
-     * @param {string} type - Database type ('mysql', 'mariadb', 'mongodb', 'postgresql').
-     * @param {object} config - Configuration object.
+     * Opens a connection and checks that the server answers.
+     * @param {string} name - Connection name (e.g., 'default', 'reports').
+     * @param {string} type - 'mysql', 'mariadb', 'postgres', 'postgresql' or 'mongodb'.
+     * @param {object} config - Driver options; for MongoDB { uri, options }.
      * @returns {Promise<void>}
      */
     async connect(name, type, config) {
+        const kind = Object.prototype.hasOwnProperty.call(TYPES, type) ? TYPES[type] : null;
+        if (!kind) throw new Error(`[RapidfyJS DB] Unsupported database type: ${type}`);
         if (this.connections[name]) {
             console.warn(`[RapidfyJS DB] Connection '${name}' already exists. Skipping.`);
             return;
         }
-
-        switch (type) {
-            case 'mysql':
-            case 'mariadb':
-                // MySQL/MariaDB: ใช้ createPool เพื่อประสิทธิภาพ
-                const pool = mysql.createPool(config);
-                this.connections[name] = { type: 'mysql', pool: pool };
-                console.log(`[RapidfyJS DB] MySQL/MariaDB connected: ${name}`);
-                break;
-
-            case 'mongodb':
-                // MongoDB: ใช้ MongoClient
-                const client = new MongoClient(config.uri, config.options);
-                await client.connect();
-                this.connections[name] = { type: 'mongodb', client: client };
-                console.log(`[RapidfyJS DB] MongoDB connected: ${name}`);
-                break;
-
-            case 'postgresql':
-                const pgPool = new Pool(config);
-                await pgPool.query('SELECT 1+1 AS result'); 
-                this.connections[name] = { type: 'postgresql', pool: pgPool };
-                console.log(`[RapidfyJS DB] PostgreSQL connected: ${name}`);
-                break;
-
-            default:
-                throw new Error(`[RapidfyJS DB] Unsupported database type: ${type}`);
+        // Two connects for one name at the same time share a single pool.
+        if (!this.pending.has(name)) {
+            this.pending.set(name, this._open(kind, config).finally(() => this.pending.delete(name)));
         }
+        this.connections[name] = await this.pending.get(name);
+    }
+
+    async _open(type, config) {
+        const driver = this.load(type);
+        if (type === 'mongodb') {
+            if (!config || !config.uri) throw new Error('[RapidfyJS DB] MongoDB needs a connection string: { uri: \'mongodb://localhost:27017/shop\' }');
+            const client = new driver.MongoClient(config.uri, config.options);
+            try {
+                await client.connect();
+            } catch (err) {
+                await client.close().catch(() => {});
+                throw err;
+            }
+            return { type, client };
+        }
+
+        const pool = type === 'mysql' ? driver.createPool(config) : new driver.Pool(config);
+        if (type === 'postgresql') {
+            // Without a listener, a connection that drops while idle would end the process.
+            pool.on('error', (err) => console.error('[RapidfyJS DB] Idle PostgreSQL connection failed:', err.message));
+        }
+        try {
+            await pool.query('SELECT 1');
+        } catch (err) {
+            await pool.end().catch(() => {});
+            throw err;
+        }
+        return { type, pool };
     }
 
     /**
      * Retrieves a connection object.
      * @param {string} name - Connection name.
-     * @returns {object} The raw connection/pool/client object.
+     * @returns {object} { type, pool } or, for MongoDB, { type, client }.
      */
     getConnection(name) {
         const conn = this.connections[name];
-        if (!conn) {
-            throw new Error(`[RapidfyJS DB] Connection '${name}' not found. Please connect first.`);
-        }
+        if (!conn) throw new Error(`[RapidfyJS DB] Connection '${name}' not found. Please connect first.`);
         return conn;
     }
 
-    /**
-     * Closes the connection pool/client for a specified connection.
-     * Essential for graceful server shutdown.
-     * @param {string} name - Connection name.
-     * @returns {Promise<void>}
-     */
-    async disconnect(name) {
-        const conn = this.getConnection(name); 
-
-        switch (conn.type) {
-            case 'mysql':
-            case 'mariadb':
-                await conn.pool.end();
-                console.log(`[RapidfyJS DB] MySQL/MariaDB connection '${name}' disconnected.`);
-                break;
-            case 'postgresql':
-                await conn.pool.end();
-                console.log(`[RapidfyJS DB] PostgreSQL connection '${name}' disconnected.`);
-                break;
-            case 'mongodb':
-                await conn.client.close();
-                console.log(`[RapidfyJS DB] MongoDB client '${name}' disconnected.`);
-                break;
-            default:
-                console.warn(`[RapidfyJS DB] Cannot disconnect unknown type for '${name}'.`);
-        }
-        delete this.connections[name];
+    _require(name, type, method) {
+        const conn = this.getConnection(name);
+        if (conn.type !== type) throw new Error(`[RapidfyJS DB] ${method}() needs a ${type} connection, but '${name}' is ${conn.type}.`);
+        return conn;
     }
-    
+
+    /** Closes one connection. */
+    async disconnect(name) {
+        const conn = this.getConnection(name);
+        delete this.connections[name];
+        await (conn.type === 'mongodb' ? conn.client.close() : conn.pool.end());
+    }
+
+    /** Closes every connection; use it with app.onClose(). */
+    async disconnectAll() {
+        await Promise.all(Object.keys(this.connections).map((name) => this.disconnect(name)));
+    }
+
+    /** Asks every database for a sign of life. @returns {Promise<Record<string, boolean>>} */
+    async health() {
+        const entries = Object.entries(this.connections).map(async ([name, conn]) => {
+            try {
+                await (conn.type === 'mongodb' ? conn.client.db().command({ ping: 1 }) : conn.pool.query('SELECT 1'));
+                return [name, true];
+            } catch {
+                return [name, false];
+            }
+        });
+        return Object.fromEntries(await Promise.all(entries));
+    }
+
     /**
-     * Executes a transaction using a callback function (for SQL databases).
-     * Automatically handles commit and rollback.
+     * Runs a callback inside a transaction (SQL databases only). Commits when it succeeds and
+     * rolls back when it throws.
      * @param {Function} callback - Async function that takes a client/connection object.
      * @param {string} [name='default'] - Connection name.
      * @returns {Promise<any>} The result of the callback.
      */
     async transaction(callback, name = 'default') {
         const conn = this.getConnection(name);
-        
-        // 1. Check if the connection type is SQL-based
-        if (conn.type !== 'mysql' && conn.type !== 'mariadb' && conn.type !== 'postgresql') {
-            throw new Error(`[RapidfyJS DB] Transaction method only supported for SQL databases (MySQL/MariaDB, PostgreSQL).`);
+        if (conn.type === 'mongodb') {
+            throw new Error('[RapidfyJS DB] Transaction method only supported for SQL databases (MySQL/MariaDB, PostgreSQL).');
         }
-        
-        let client;
-        
+
+        const client = await (conn.type === 'mysql' ? conn.pool.getConnection() : conn.pool.connect());
+        let broken = false;
         try {
-            // Get a client connection from the pool
-            client = await conn.pool.getConnection(); // Works for both mysql2/pg pools
-            
-            // Start the transaction
             await client.query('START TRANSACTION');
-            
-            // Execute the user's logic
             const result = await callback(client);
-            
-            // Commit if callback succeeded
             await client.query('COMMIT');
-            
             return result;
-            
         } catch (error) {
-            // Rollback on error
-            if (client) {
-                try {
-                    await client.query('ROLLBACK');
-                    console.error(`[RapidfyJS DB] Transaction failed for '${name}'. Rolled back.`);
-                } catch (rollbackError) {
-                    console.error(`[RapidfyJS DB] Rollback failed:`, rollbackError);
-                }
+            try {
+                await client.query('ROLLBACK');
+            } catch {
+                broken = true;
             }
-            // Rethrow the original error to the user
             throw error;
-            
         } finally {
-            // Always release the client back to the pool
-            if (client) {
-                // Check if the release method exists (mysql2 uses release, pg pool client uses release)
-                if (typeof client.release === 'function') {
-                    client.release(); 
-                } else if (conn.type === 'mysql' || conn.type === 'mariadb') {
-                    // For mysql2 pool connection acquired directly
-                    client.release();
-                }
-            }
+            // A connection that could not roll back must not go back into the pool.
+            if (!broken) client.release();
+            else if (conn.type === 'mysql') client.destroy();
+            else client.release(true);
         }
     }
 
     /**
-     * Executes a MySQL query (Helper for simplicity).
-     * @param {string} sql - SQL query string.
-     * @param {Array} values - Values to escape.
+     * Executes a MySQL/MariaDB query as a prepared statement.
+     * @param {string} sql - SQL text with ? placeholders. `IN (?)` takes an array.
+     * @param {Array} values
      * @param {string} [name='default'] - Connection name.
      */
     async query(sql, values = [], name = 'default') {
-        const conn = this.getConnection(name);
-        if (conn.type !== 'mysql' && conn.type !== 'mariadb') {
-            throw new Error(`[RapidfyJS DB] Query method only available for MySQL/MariaDB connections.`);
-        }
-        const [rows, fields] = await conn.pool.execute(sql, values);
+        const [rows] = await this._require(name, 'mysql', 'query').pool.execute(...expandLists(sql, values));
         return rows;
     }
 
     /**
-     * 🚨 Executes a PostgreSQL query (NEW HELPER).
-     * @param {string} text - SQL query text. Note: Postgres uses $1, $2 for parameters.
-     * @param {Array} values - Values for the query.
-     * @param {string} [name='postgres'] - Connection name.
+     * Executes a PostgreSQL query.
+     * @param {string} text - SQL text with $1, $2 placeholders.
+     * @param {Array} values
+     * @param {string} [name] - Connection name; 'postgres' or else 'default'.
      */
-    async pgQuery(text, values = [], name = 'postgres') {
-        const conn = this.getConnection(name);
-        if (conn.type !== 'postgresql') {
-            throw new Error(`[RapidfyJS DB] pgQuery method only available for PostgreSQL connections.`);
-        }
-        const result = await conn.pool.query(text, values);
-        return result.rows; // PostgreSQL driver returns result.rows
+    async pgQuery(text, values = [], name = this.connections.postgres ? 'postgres' : 'default') {
+        const result = await this._require(name, 'postgresql', 'pgQuery').pool.query(text, values);
+        return result.rows;
     }
-    
+
     /**
-     * Retrieves a MongoDB database instance (Helper).
-     * @param {string} [dbName] - Database name (optional, uses config default if not provided).
+     * Retrieves a MongoDB database instance.
+     * @param {string} [dbName] - Defaults to the database in the connection URI.
      * @param {string} [name='default'] - Connection name.
      */
     getMongoDb(dbName, name = 'default') {
-        const conn = this.getConnection(name);
-        if (conn.type !== 'mongodb') {
-            throw new Error(`[RapidfyJS DB] getMongoDb method only available for MongoDB connections.`);
-        }
-        // Use dbName provided or the one specified in the connection URI
-        return conn.client.db(dbName); 
+        return this._require(name, 'mongodb', 'getMongoDb').client.db(dbName);
     }
-    
-    // ... คุณสามารถเพิ่มเมธอด disconnect() หรือ transaction() ได้ในอนาคต
 }
 
 // Export Singleton Instance
-const dbManager = new DatabaseManager();
-module.exports = dbManager;
+module.exports = new DatabaseManager();
+module.exports.DatabaseManager = DatabaseManager;

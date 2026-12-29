@@ -1,0 +1,337 @@
+/// <reference types="node" />
+
+import { IncomingMessage, Server, ServerResponse } from 'http';
+import { ListenOptions } from 'net';
+import { Readable } from 'stream';
+
+export = rapidfyJs;
+
+declare function rapidfyJs(options?: rapidfyJs.ApplicationOptions): rapidfyJs.Application;
+
+declare namespace rapidfyJs {
+    // ------------------------------------------------------------ Handlers
+
+    export type Awaitable<T> = T | Promise<T>;
+
+    /** Continues with the next handler. Pass an error to stop, or 'route' to skip to the next matching route. */
+    export type Next = (err?: unknown) => Promise<void> | undefined;
+
+    export type ParamName<S extends string> = S extends `${infer Name}(${string}` ? Name
+        : S extends `${infer Name}?` ? Name
+            : S extends `${infer Name}.${string}` ? Name
+                : S extends `${infer Name}-${string}` ? Name : S;
+
+    /** Parameter names read from the path: '/users/:id' gives { id: string }. */
+    export type PathParams<Path> = Path extends string
+        ? string extends Path ? Record<string, string>
+            : Path extends `${string}:${infer Rest}`
+                ? Rest extends `${infer Name}/${infer Tail}`
+                    ? { [K in ParamName<Name>]: string } & PathParams<`/${Tail}`>
+                    : { [K in ParamName<Rest>]: string }
+                : Path extends `${string}*` ? { '*': string } : {}
+        : Record<string, string>;
+
+    export type Handler<Params = any> = (req: Request<Params>, res: Response, next: Next) => unknown;
+    export type ErrorHandler = (err: any, req: Request, res: Response, next: Next) => unknown;
+    export type Handlers<Params = any> = Array<Handler<Params> | Array<Handler<Params>>>;
+
+    // ------------------------------------------------------------ Validation
+
+    export interface RuleContext { data: any; field: string; req: Request }
+    export type CustomRule = (value: any, context: RuleContext) => boolean | string;
+    /** 'required|string|max:255', or an array when a rule itself contains "|". */
+    export type Rule = string | RegExp | CustomRule | Array<string | RegExp | CustomRule>;
+    export type Rules = Record<string, Rule>;
+
+    export interface ValidationOptions {
+        /** Texts by 'field.rule' or 'field'; may contain {field} and {param}. */
+        messages?: Record<string, string>;
+        /** Readable field names. */
+        labels?: Record<string, string>;
+        locale?: string;
+    }
+    export type ValidationResult<T = any> =
+        | { error: false; validated: T; errors?: undefined; message?: undefined }
+        | { error: true; errors: Record<string, string[]>; message: string; validated?: undefined };
+
+    export interface RouteOptions {
+        /** Checked before the handlers run; the clean values are in req.valid. */
+        schema?: { params?: Rules; query?: Rules; body?: Rules };
+        summary?: string;
+        description?: string;
+        tags?: string[];
+        operationId?: string;
+        deprecated?: boolean;
+        security?: Array<Record<string, string[]>>;
+        requestBody?: object;
+        responses?: Record<string | number, string | { description?: string; schema?: Rules | object; example?: unknown; [key: string]: unknown }>;
+        /** Leave the route out of the documentation. */
+        hidden?: boolean;
+    }
+
+    // ------------------------------------------------------------ Request and response
+
+    export interface UploadedFile {
+        fieldName: string;
+        /** Name on the sender's computer. */
+        filename: string;
+        /** Type claimed by the sender. */
+        mimetype: string;
+        size: number;
+        tempFilePath?: string;
+        buffer?: Buffer;
+    }
+
+    export interface Request<Params = any> extends IncomingMessage {
+        app: Application;
+        params: Params;
+        query: Record<string, any>;
+        body: any;
+        rawBody?: Buffer;
+        files?: Record<string, UploadedFile | UploadedFile[] | any>;
+        /** Data checked by the route's schema. */
+        valid: { params?: any; query?: any; body?: any } & Record<'params' | 'query' | 'body', any>;
+        cookies: Record<string, string>;
+        signedCookies: Record<string, string>;
+        pathname: string;
+        ip: string;
+        protocol: 'http' | 'https';
+        readonly secure: boolean;
+        id?: string;
+        /** Room for your own middleware, e.g. req.user. */
+        [key: string]: any;
+
+        get(name: string): string | undefined;
+        accepts(type: string): boolean;
+        bearerToken(): string | null;
+        basicAuth(): { username: string; password: string } | null;
+        validate<T = any>(sources: Source | Source[], rules: Rules, options?: ValidationOptions): ValidationResult<T>;
+    }
+    export type Source = 'body' | 'params' | 'query';
+
+    export interface SendFileOptions {
+        /** Never serve files outside this folder. Use it for any path that comes from a client. */
+        root?: string;
+        /** Cache time in seconds. */
+        maxAge?: number;
+        immutable?: boolean;
+        dotfiles?: 'ignore' | 'allow';
+        headers?: Record<string, string>;
+    }
+
+    export interface CookieOptions {
+        /** Lifetime in seconds. */
+        maxAge?: number;
+        expires?: Date;
+        domain?: string;
+        path?: string;
+        secure?: boolean;
+        httpOnly?: boolean;
+        sameSite?: 'strict' | 'lax' | 'none';
+        signed?: boolean;
+    }
+
+    export interface EventStream {
+        readonly closed: boolean;
+        readonly lastEventId: string | null;
+        send(data: unknown, meta?: { event?: string; id?: string | number; retry?: number }): boolean;
+        onClose(callback: () => void): this;
+        close(): void;
+    }
+
+    export interface Response extends ServerResponse {
+        status(code: number): this;
+        set(name: string, value: string | number | readonly string[]): this;
+        set(headers: Record<string, string | number | readonly string[]>): this;
+        get(name: string): number | string | string[] | undefined;
+        type(type: string): this;
+        vary(name: string): this;
+        send(data?: string | Uint8Array | Readable | object | number | boolean | null): this;
+        json(data: unknown): this;
+        sendStatus(code: number): this;
+        redirect(url: string, status?: number): this;
+        sendFile(filePath: string, options?: SendFileOptions): Promise<void>;
+        download(filePath: string, fileName?: string, options?: SendFileOptions): Promise<void>;
+        cookie(name: string, value: unknown, options?: CookieOptions): this;
+        clearCookie(name: string, options?: CookieOptions): this;
+        sse(options?: { heartbeat?: number }): EventStream;
+    }
+
+    // ------------------------------------------------------------ Router and application
+
+    export interface AddRoute<This> {
+        <Path extends string | RegExp>(path: Path, ...handlers: Handlers<PathParams<Path>>): This;
+        <Path extends string | RegExp>(path: Path, options: RouteOptions, ...handlers: Handlers<PathParams<Path>>): This;
+    }
+    export type RouteChain = { [Method in 'get' | 'post' | 'put' | 'delete' | 'patch' | 'head' | 'options' | 'all']: {
+        (...handlers: Handlers): RouteChain;
+        (options: RouteOptions, ...handlers: Handlers): RouteChain;
+    } };
+
+    export interface Router {
+        get: AddRoute<this>;
+        post: AddRoute<this>;
+        put: AddRoute<this>;
+        delete: AddRoute<this>;
+        patch: AddRoute<this>;
+        head: AddRoute<this>;
+        options: AddRoute<this>;
+        all: AddRoute<this>;
+        use(...handlers: Array<Handler | Router | Handler[]>): this;
+        use(path: string | RegExp, ...handlers: Array<Handler | Router | Handler[]>): this;
+        /** Functions with four parameters handle errors. */
+        use(...handlers: ErrorHandler[]): this;
+        use(path: string | RegExp, ...handlers: ErrorHandler[]): this;
+        route(path: string): RouteChain;
+        group(prefix: string, define: (router: Router) => void): this;
+        group(prefix: string, ...args: [...middleware: Handler[], define: (router: Router) => void]): this;
+    }
+
+    export interface ApplicationOptions {
+        /** Trust X-Forwarded-* headers: true, or the number of proxies in front of the server. */
+        trustProxy?: boolean | number;
+        cookieSecret?: string | null;
+        /** Send ETag headers and answer 304 for unchanged responses. */
+        etag?: boolean;
+        /** Language of validation messages: 'en', 'th' or one added with setLocale(). */
+        locale?: string;
+        logErrors?: boolean;
+        /** HTML error page in browsers. Defaults to true when NODE_ENV=development. */
+        devErrors?: boolean;
+    }
+
+    export interface DocsOptions {
+        path?: string;
+        specPath?: string;
+        ui?: 'rapidfy' | 'swagger';
+        info?: { title?: string; version?: string; description?: string; [key: string]: unknown };
+        servers?: Array<{ url: string; description?: string }>;
+        securitySchemes?: Record<string, object>;
+        security?: Array<Record<string, string[]>>;
+        /** Any other part of an OpenAPI 3 document. */
+        definition?: object;
+        /** Files with @openapi comments, or YAML documents. */
+        apis?: string[];
+        /** Middleware that protects the documentation. */
+        guard?: Handler | Handler[];
+    }
+
+    export interface Application extends Router {
+        server: Server | null;
+        locals: Record<string, any>;
+        readonly settings: Required<ApplicationOptions>;
+        readonly handleRequest: (req: IncomingMessage, res: ServerResponse) => void;
+        listen(port?: number | string, callback?: () => void): Server;
+        listen(port: number | string, host: string, callback?: () => void): Server;
+        listen(options: ListenOptions, callback?: () => void): Server;
+        close(options?: { timeout?: number }): Promise<void>;
+        enableGracefulShutdown(options?: { signals?: NodeJS.Signals[]; timeout?: number }): this;
+        onClose(hook: () => unknown): this;
+        onError(handler: (err: any, req: Request, res: Response) => unknown): this;
+        onNotFound(handler: Handler): this;
+        docs(options?: DocsOptions): this;
+        routes(): Array<{ method: string; path: string | RegExp; options: RouteOptions }>;
+    }
+
+    export function Router(options?: { prefix?: string; tags?: string[] }): Router;
+
+    export class HttpError extends Error {
+        constructor(status: number, message?: string, options?: { details?: unknown; headers?: Record<string, string>; expose?: boolean; cause?: unknown });
+        status: number;
+        expose: boolean;
+        details?: unknown;
+        headers?: Record<string, string>;
+    }
+
+    // ------------------------------------------------------------ Middleware
+
+    /** Bytes, or a text such as '500kb' or '1mb'. */
+    export type Size = number | string;
+    export interface BodyOptions { limit?: Size; rawBody?: boolean; type?: RegExp }
+
+    export function json(options?: BodyOptions): Handler;
+    export function urlencoded(options?: BodyOptions): Handler;
+    export function xml(options?: BodyOptions): Handler;
+    export function text(options?: BodyOptions): Handler;
+    export function raw(options?: BodyOptions): Handler;
+    export function formData(options?: {
+        uploadDir?: string;
+        storage?: 'disk' | 'memory';
+        maxFileSize?: Size;
+        maxFiles?: number;
+        allowedTypes?: string[];
+        filename?: (info: { filename: string; encoding: string; mimeType: string }) => string;
+        autoCleanup?: boolean;
+        fieldNameSize?: number;
+        fieldSize?: Size;
+        fields?: number;
+        parts?: number;
+        highWaterMark?: number;
+        fileHwm?: number;
+        preservePath?: boolean;
+    }): Handler;
+    export function cors(options?: {
+        origin?: true | string | RegExp | Array<string | RegExp> | ((origin: string, req: Request) => Awaitable<boolean>);
+        methods?: string | string[];
+        allowedHeaders?: string | string[];
+        exposedHeaders?: string | string[];
+        credentials?: boolean;
+        maxAge?: number;
+        preflightContinue?: boolean;
+        optionsSuccessStatus?: number;
+    }): Handler;
+    export function logger(options?: {
+        format?: 'dev' | 'short' | 'tiny' | 'combined' | 'json' | ((log: Record<string, any>) => string);
+        stream?: { write(line: string): unknown };
+        skip?: (req: Request, res: Response) => boolean;
+    }): Handler;
+    export function requestId(options?: { header?: string; trustHeader?: boolean }): Handler;
+    export function secureHeaders(overrides?: Record<string, string | false>): Handler;
+    export function compress(options?: { threshold?: Size }): Handler;
+
+    export interface RateLimitStore {
+        increment(key: string, windowMs: number): Awaitable<{ count: number; resetAt: number }>;
+    }
+    export function rateLimit(options?: {
+        windowMs?: number;
+        max?: number;
+        key?: (req: Request) => string;
+        skip?: (req: Request) => boolean;
+        message?: string;
+        store?: RateLimitStore;
+    }): Handler;
+
+    export function serveStatic(root: string, options?: {
+        index?: string | false;
+        maxAge?: number;
+        immutable?: boolean;
+        dotfiles?: 'ignore' | 'allow';
+        spa?: boolean;
+        headers?: Record<string, string>;
+    }): Handler;
+    export { serveStatic as static };
+
+    // ------------------------------------------------------------ Validation set-up
+
+    export function addRule(name: string, check: (value: any, param: string | undefined, context: RuleContext) => boolean, message?: string): void;
+    export function setLocale(locale: string, texts?: Record<string, string>): void;
+
+    // ------------------------------------------------------------ Databases
+
+    export type DatabaseType = 'mysql' | 'mariadb' | 'postgres' | 'postgresql' | 'pg' | 'mongodb' | 'mongo';
+
+    export function connectDB(name: string, type: DatabaseType, config: any): Promise<void>;
+    /** Closes one connection, or all of them without a name. */
+    export function disconnectDB(name?: string): Promise<void>;
+    export function query<Row = any>(sql: string, values?: any[], name?: string): Promise<Row[]>;
+    export function pgQuery<Row = any>(text: string, values?: any[], name?: string): Promise<Row[]>;
+    export function mongoDB(dbName?: string, name?: string): any;
+    export function transaction<T>(callback: (client: any) => Promise<T>, name?: string): Promise<T>;
+    export const db: {
+        connect(name: string, type: DatabaseType, config: any): Promise<void>;
+        disconnect(name: string): Promise<void>;
+        disconnectAll(): Promise<void>;
+        getConnection(name: string): any;
+        health(): Promise<Record<string, boolean>>;
+    };
+}
