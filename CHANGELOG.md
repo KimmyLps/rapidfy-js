@@ -28,6 +28,7 @@
 - Lists in `req.valid` keep an entry that has none of the declared fields, as `{}`. Before, it was missing.
 - With `array|file`, a single file also arrives as a list.
 - The documentation marks an object as required when one of its fields is.
+- `autoCleanup` of `formData()` deletes the files when the handler is done. Before, they were gone as soon as the client left, while the handler was still working with them.
 
 ### Security fixes
 

@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('crypto');
+const fs = require('fs');
+const { pipeline } = require('stream/promises');
 const HttpError = require('../core/HttpError');
 const { outliveClient, isCancelled } = require('../core/cancellation');
 const parseDuration = require('../utils/duration');
@@ -23,12 +25,19 @@ const hash = (...parts) => {
     return sum.digest('base64url');
 };
 
+async function hashFile({ buffer, tempFilePath }) {
+    const sum = crypto.createHash('sha256');
+    if (buffer) sum.update(buffer);
+    else if (tempFilePath) await pipeline(fs.createReadStream(tempFilePath), sum);
+    return sum.digest('base64url');
+}
+
 /** Identifies the content of a request, so that a key cannot be used for a different one. */
-function createFingerprint(req) {
+async function createFingerprint(req) {
     const { body, rawBody } = req;
     const content = rawBody || (body instanceof Uint8Array ? body : JSON.stringify(body === undefined ? null : body));
     // The stored name of an upload is different every time.
-    const files = Object.values(req.files || {}).flat().map(({ fieldName, filename, size }) => [fieldName, filename, size]);
+    const files = await Promise.all(Object.values(req.files || {}).flat().map(async (file) => [file.fieldName, file.filename, await hashFile(file)]));
     return hash(req.method, req.url, content, JSON.stringify(files));
 }
 
@@ -152,7 +161,7 @@ function idempotency(options = {}) {
         if (key.length > MAX_KEY) throw new HttpError(400, `The Idempotency-Key header is longer than ${MAX_KEY} characters`);
 
         const id = hash(...await findScope(req), key);
-        const entry = { token: crypto.randomUUID(), fingerprint: createFingerprint(req) };
+        const entry = { token: crypto.randomUUID(), fingerprint: await createFingerprint(req) };
         let existing;
         try {
             existing = await store.start(id, entry, LOCK);
@@ -164,6 +173,7 @@ function idempotency(options = {}) {
         if (existing.fingerprint !== entry.fingerprint) throw new HttpError(422, 'This Idempotency-Key was already used for a different request');
         if (!existing.answer) throw new HttpError(409, 'A request with this Idempotency-Key is still running', { headers: { 'Retry-After': '1' } });
         if (existing.answer.body === null) throw new HttpError(409, 'This request was already processed, but its answer cannot be repeated');
+        req._isRepeated = true; // formData() deletes the files, because no handler gets them.
         return sendAnswer(res, existing.answer);
     }
 

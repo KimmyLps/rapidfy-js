@@ -137,14 +137,21 @@ function formData(options = {}) {
             throw err;
         }
 
-        res.on('close', () => {
+        let work;
+        res.on('close', async () => {
             // After a refusal, e.g. by the validation or a login, nobody knows about the files any more.
-            if (!config.autoCleanup && res.statusCode < 400) return;
-            removeFiles().catch((err) => console.error('[RapidfyJS] Could not delete uploads:', err));
+            if (!config.autoCleanup && res.statusCode < 400 && !req._isRepeated) return;
+            try {
+                await work; // It can go on after a time limit, or without the client.
+                await removeFiles();
+            } catch (err) {
+                if (!req._observation || !req._observation.logError(err, 'Could not delete uploads')) console.error('[RapidfyJS] Could not delete uploads:', err);
+            }
         });
         req.body = body;
         req.files = files;
-        return next();
+        work = next();
+        return work;
     };
 }
 

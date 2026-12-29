@@ -47,7 +47,9 @@ function describeError(err) {
 
 function toError(text) {
     const { message, stack } = JSON.parse(text);
-    return Object.assign(new Error(message), { stack: stack || message });
+    const err = Object.assign(new Error(message), { stack: stack || message });
+    // Otherwise it would be {} in the answer of a route.
+    return Object.defineProperty(err, 'toJSON', { value: () => ({ message }) });
 }
 
 let lastId = 0;
@@ -440,7 +442,7 @@ class Jobs {
             this._callOnError(err, job, retryIn);
             return;
         }
-        const next = retryIn === undefined ? 'It will not run again' : `Next attempt in ${Math.ceil(retryIn / 1000)} s`;
+        const next = retryIn === undefined ? 'It will not run again' : `Next attempt in ${Math.max(Math.round(retryIn / 1000), 1)} s`;
         this._print(retryIn === undefined ? 'error' : 'warn', `Job '${job.name}' (${job.id}) failed, attempt ${job.attempt} of ${job.attempts}. ${next}`, err, span);
     }
 

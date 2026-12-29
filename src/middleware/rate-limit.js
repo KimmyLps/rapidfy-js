@@ -54,7 +54,10 @@ function rateLimit(options = {}) {
         } catch (err) {
             if (!passOnStoreError) throw new HttpError(503, undefined, { cause: err, expose: false });
             // Once per outage; a line per request would flood the log.
-            if (!isStoreDown) console.error('[RapidfyJS] The rate limit is off, because its store failed:', err);
+            if (!isStoreDown) {
+                const reason = 'The rate limit is off, because its store failed';
+                if (!req._observation || !req._observation.logError(err, reason)) console.error(`[RapidfyJS] ${reason}:`, err);
+            }
             isStoreDown = true;
             return next();
         }

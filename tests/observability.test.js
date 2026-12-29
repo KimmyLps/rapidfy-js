@@ -400,6 +400,23 @@ describe('logs', () => {
         app.get('/', (req, res) => res.json(req.log));
         expect((await (await start(app)).json('/')).body).toEqual({ mine: true });
     });
+
+    test('failures outside of requests, and of a rate limit, are in the log and not between its lines', async () => {
+        const print = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const stream = output();
+        const app = rapidfyJs().observe({ logs: { stream, requests: false } });
+        app.sockets.use({ publish: async () => { throw new Error('no broker'); }, subscribe: () => () => {} });
+        app.sockets.onCount(() => { throw new Error('no count'); });
+        app.use(rapidfyJs.rateLimit({ passOnStoreError: true, store: { increment: async () => { throw new Error('no store'); } } }));
+        app.get('/', (req, res) => res.send('ok'));
+        const { fetch: get } = await start(app);
+        expect((await get('/')).status).toBe(200);
+        app.sockets.broadcast('room', 'hi');
+        await app.sockets._reportCounts(['room']);
+        await finish();
+        expect(print).not.toHaveBeenCalled();
+        expect(stream.json().map(({ level, err }) => [level, err.message]).sort()).toEqual([['error', 'no broker'], ['error', 'no count'], ['error', 'no store']]);
+    });
 });
 
 describe('databases', () => {

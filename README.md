@@ -717,7 +717,7 @@ A route checks its `schema` before its own middleware runs, so `formData()` has 
 app.use('/photos', auth.requireLogin, rapidfyJs.formData({ uploadDir }));
 ```
 
-If the request is answered with an error, its files are deleted. Several files in one field arrive as an array. Use `storage: 'memory'` to get `file.buffer` instead of a file on disk, and `autoCleanup: true` to delete the files after the response. The sender decides what `mimetype` says, so check the content too if it matters.
+If the request is answered with an error, or repeats one that [`idempotency()`](#repeated-requests) has answered, its files are deleted. Several files in one field arrive as an array. Use `storage: 'memory'` to get `file.buffer` instead of a file on disk, and `autoCleanup: true` to delete the files after the response. The sender decides what `mimetype` says, so check the content too if it matters.
 
 ## Errors
 

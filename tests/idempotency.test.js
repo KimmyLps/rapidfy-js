@@ -1,6 +1,8 @@
 'use strict';
 
+const fs = require('fs');
 const http = require('http');
+const path = require('path');
 const { Readable } = require('stream');
 const { setTimeout: sleep } = require('timers/promises');
 const rapidfyJs = require('..');
@@ -293,5 +295,49 @@ describe('idempotency()', () => {
         expect(() => rapidfyJs.idempotency({ store: {} })).toThrow(/store/);
         expect(() => rapidfyJs.idempotency({ expire: 1 })).toThrow(/expire/);
         expect(() => rapidfyJs.redisIdempotency({})).toThrow(/client/);
+    });
+});
+
+describe('idempotency() after formData()', () => {
+    const uploadDir = path.join(__dirname, 'uploads-idempotency');
+    afterEach(() => fs.promises.rm(uploadDir, { recursive: true, force: true }));
+
+    async function upload(handler, options) {
+        const app = rapidfyJs({ logErrors: false });
+        app.post('/photos', rapidfyJs.formData({ uploadDir, ...options }), rapidfyJs.idempotency(), handler);
+        const server = await start(app);
+        return (key, content, init) => {
+            const body = new FormData();
+            body.set('photo', new Blob([content], { type: 'image/png' }), 'photo.png');
+            return server.fetch('/photos', { method: 'POST', body, headers: { 'idempotency-key': key }, ...init });
+        };
+    }
+
+    test.each(['disk', 'memory'])('another file with the same name and size is refused (%s)', async (storage) => {
+        const send = await upload((req, res) => res.json(req.files.photo.size), { storage });
+        expect((await send('k', 'first')).status).toBe(200);
+        expect((await send('k', 'other')).status).toBe(422);
+        expect((await send('k', 'first')).headers.get('idempotency-replayed')).toBe('true');
+    });
+
+    test('the file of a repeated request does not stay on the disk', async () => {
+        const send = await upload((req, res) => res.json(path.basename(req.files.photo.tempFilePath)));
+        const name = await (await send('k', 'first')).json();
+        expect(await (await send('k', 'first')).json()).toBe(name);
+        await sleep(50);
+        expect(await fs.promises.readdir(uploadDir)).toEqual([name]);
+    });
+
+    test('autoCleanup waits for work that goes on after the client left', async () => {
+        const send = await upload(async (req, res) => {
+            await sleep(150);
+            res.json(await fs.promises.readFile(req.files.photo.tempFilePath, 'utf8'));
+        }, { autoCleanup: true });
+        await expect(send('k', 'first', { signal: AbortSignal.timeout(60) })).rejects.toThrow();
+        await sleep(200);
+        const again = await send('k', 'first');
+        expect([again.status, await again.json()]).toEqual([200, 'first']);
+        await sleep(50);
+        expect(await fs.promises.readdir(uploadDir)).toEqual([]);
     });
 });
