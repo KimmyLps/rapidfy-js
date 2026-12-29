@@ -73,7 +73,7 @@ class SocketHub {
                 try {
                     await callback(room, this.count(room));
                 } catch (err) {
-                    if (this._app.settings.logErrors !== false) console.error('[RapidfyJS] sockets.onCount() failed:', err);
+                    this._logError('sockets.onCount() failed', err);
                 }
             }
         }
@@ -189,9 +189,15 @@ class SocketHub {
     _reportBroker(err) {
         if (this._brokerFailed) return;
         this._brokerFailed = true;
-        if (this._app.settings.logErrors !== false) {
-            console.error('[RapidfyJS] WebSocket messages do not reach other processes:', err);
-        }
+        this._logError('WebSocket messages do not reach other processes', err);
+    }
+
+    /** Writes to the log of app.observe(), or else to the console. */
+    _logError(message, err) {
+        const { settings, _observer: observer } = this._app;
+        if (settings.logErrors === false) return;
+        if (observer && observer.settings.logs.enabled) observer.log.error(message, { err });
+        else console.error(`[RapidfyJS] ${message}:`, err);
     }
 
     _join(room, connection) {

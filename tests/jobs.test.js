@@ -390,3 +390,24 @@ test('mistakes are reported at once', async () => {
     await jobs.start();
     expect(() => jobs.define('late', work)).toThrow('too late');
 });
+
+test('the errors of failed() keep their message as JSON, but not their stack', async () => {
+    const jobs = createJobs();
+    const type = jobs.define('report', { attempts: 1 }, () => { throw new Error('No paper'); });
+    await type.add();
+    await jobs.start();
+    await until(async () => (await type.counts()).failed === 1);
+    expect(JSON.parse(JSON.stringify(await type.failed()))[0].error).toEqual({ message: 'No paper' });
+});
+
+test('the message about a failure names the wait that was chosen', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    jest.spyOn(Math, 'random').mockReturnValue(0.4);
+    const jobs = rapidfyJs.jobs();
+    opened.push(jobs);
+    await jobs.define('mail', { backoff: '10s' }, () => { throw new Error('busy'); }).add();
+    await jobs.start();
+    await until(() => log.mock.calls.length > 0);
+    expect(log.mock.calls[0][0]).toContain('Next attempt in 10 s');
+    jest.restoreAllMocks();
+});
