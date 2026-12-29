@@ -19,7 +19,7 @@ function cors(options = {}) {
     const config = {
         origin: '*',
         methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-        allowedHeaders: 'Content-Type,Authorization,User-Agent,Accept',
+        allowedHeaders: 'Content-Type,Authorization,User-Agent,Accept,Idempotency-Key',
         exposedHeaders: '',
         credentials: false,
         maxAge: 86400,

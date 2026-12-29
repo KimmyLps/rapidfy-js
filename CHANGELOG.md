@@ -29,6 +29,8 @@
 - Middleware: `static`, `secureHeaders`, `rateLimit`, `compress`, `logger`, `requestId`, `text`, `raw`.
 - Login: `auth()` with JSON Web Tokens and roles, `hashPassword()` and `verifyPassword()`.
 - Refresh tokens and logout: `auth({ sessions })` with `login()`, `refresh()`, `logout()` and `logoutAll()`, and `redisSessions()` to share the sessions between servers. A refresh token that is used twice ends its session. When a session ends, its WebSockets are closed, also on other servers.
+- Time limits: the `timeout` option of the application and of routes answers 503, and `req.signal` stops the work, also when the client leaves.
+- `idempotency()` runs a request such as a payment only once, however often it is sent, and `redisIdempotency()` shares that between servers.
 - `redisStore()`, so that `rateLimit()` works across processes. A store that fails gives status 503, or no limit with `passOnStoreError`.
 - WebSocket routes: `app.ws()` and `router.ws()` with the middleware, login and validation of normal routes, rooms, and `app.sockets.broadcast()`.
 - `app.sockets.use(redisBroker(client))`, so that broadcasts to a room reach the clients of every process and server, and `app.sockets.count(room)` and `app.sockets.onCount()` count all of them.
