@@ -329,6 +329,8 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`sessions with ${dr
         let isFirst = true;
         const client = {
             call: first.client.call && (() => {}),
+            publish() {},
+            duplicate() {},
             async eval(...args) {
                 const result = await first.client.eval(...args);
                 if (isFirst) await other.deleteUser('9');
@@ -342,6 +344,36 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`sessions with ${dr
         assert.equal(await other.get('race'), undefined);
     });
 
+    test('logout and logoutAll close the WebSockets on another server', async () => {
+        const [a, b] = [create(first), create(second)];
+        const app = rapidfyJs({ logErrors: false });
+        app.ws('/', b.requireLogin, (socket) => { socket.send('ready'); });
+        try {
+            const { port } = await start(app);
+            const connect = ({ token }) => new Promise((resolve, reject) => {
+                const socket = new WebSocket(`ws://127.0.0.1:${port}/`, { headers: { authorization: `Bearer ${token}` } });
+                socket.closed = new Promise((done) => { socket.on('close', done); });
+                socket.on('message', () => resolve(socket));
+                socket.on('error', reject);
+            });
+            const logins = await Promise.all([1, 1, 1, 2].map((sub) => a.login({ sub })));
+            const sockets = await Promise.all(logins.map(connect));
+            const within = (promise) => Promise.race([promise, sleep(2000, 'still open')]);
+            await a.logout(logins[0].refreshToken);
+            assert.equal(await within(sockets[0].closed), 4002);
+            assert.equal(sockets[1].readyState, WebSocket.OPEN);
+            await a.logoutAll(1);
+            assert.deepEqual(await Promise.all([within(sockets[1].closed), within(sockets[2].closed)]), [4002, 4002]);
+            assert.equal(sockets[3].readyState, WebSocket.OPEN);
+        } finally {
+            await stopAll();
+        }
+        // The connection that listened is gone, or the process could not end.
+        const countListeners = async () => Number((await first.admin('PUBSUB', 'NUMSUB', 'session:ended'))[1]);
+        for (let i = 0; i < 100 && await countListeners() > 0; i++) await sleep(10); // Redis notices a little later.
+        assert.equal(await countListeners(), 0);
+    });
+
     test('nothing stays behind when a login ends by itself', async () => {
         await first.admin('FLUSHDB');
         const auth = create(first, { expiresIn: 2 }, 1);
@@ -353,7 +385,7 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`sessions with ${dr
     });
 
     test('a connection that is gone gives 503 in time', async () => {
-        const client = { call: first.client.call && (() => {}), eval: () => new Promise(() => {}) };
+        const client = { call: first.client.call && (() => {}), eval: () => new Promise(() => {}), publish() {}, duplicate() {} };
         const auth = rapidfyJs.auth({ secret, sessions: { store: rapidfyJs.redisSessions(client, { timeout: 50 }) } });
         await assert.rejects(auth.login({ sub: 7 }), { status: 503 });
     });

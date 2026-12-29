@@ -479,6 +479,9 @@ declare namespace rapidfyJs {
         delete(id: string): Awaitable<void>;
         /** Deletes all sessions of a user. */
         deleteUser(user: string): Awaitable<void>;
+        /** With subscribe(), tells other servers at once which WebSockets to close. Without it they notice within a minute. */
+        publish?: SocketBroker['publish'];
+        subscribe?: SocketBroker['subscribe'];
     }
     export interface Tokens {
         /** The access token. */
@@ -504,15 +507,15 @@ declare namespace rapidfyJs {
         login(claims: Claims & { sub: string | number }): Promise<Tokens>;
         /** Exchanges a refresh token, or throws an HttpError with status 401. `renewClaims` can update the claims, or end the session by returning nothing. */
         refresh(refreshToken: string | null | undefined, renewClaims?: (claims: Claims & { sub: string | number }) => Awaitable<Claims | null | undefined>): Promise<Tokens>;
-        /** Ends the session of a refresh token. A wrong token is ignored. */
+        /** Ends the session of a refresh token and closes its WebSockets with code 4002. A wrong token is ignored. */
         logout(refreshToken: string | null | undefined): Promise<void>;
-        /** Ends all sessions of a user. */
+        /** Ends all sessions of a user and closes their WebSockets. */
         logoutAll(userId: string | number): Promise<void>;
     }
     /** Sessions in the memory of this process. */
     export function memorySessions(): SessionStore & { readonly size: number };
     /** Sessions in Redis, with a client of the redis or ioredis package. */
-    export function redisSessions(client: { eval(...args: any[]): any }, options?: { prefix?: string; timeout?: number }): SessionStore;
+    export function redisSessions(client: { eval(...args: any[]): any; publish(...args: any[]): any; duplicate(...args: any[]): any }, options?: { prefix?: string; timeout?: number }): SessionStore;
     export function auth<User = any>(options: AuthOptions<User>): Auth;
     export function hashPassword(password: string): Promise<string>;
     /** Pass undefined as the hash when the user does not exist; the answer is false. */

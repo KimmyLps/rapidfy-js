@@ -23,6 +23,7 @@ class SocketConnection {
         this.rooms = new Set();
         this._ws = ws;
         this._hub = req.app.sockets;
+        req._webSocket = this;
         this._options = options;
         this._onMessage = [];
         this._onClose = [];

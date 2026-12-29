@@ -78,7 +78,7 @@ function auth(options = {}) {
 
     async function accept(req, token) {
         const claims = verify(token);
-        await sessions.check(claims);
+        await sessions.check(req, claims);
         const user = loadUser ? await loadUser(claims, req) : claims;
         if (!user) throw unauthorized('Invalid token', true);
         checked.set(req, user);

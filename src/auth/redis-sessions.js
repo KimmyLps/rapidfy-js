@@ -1,6 +1,7 @@
 'use strict';
 
 const createScriptRunner = require('../utils/redis-script');
+const redisBroker = require('../websocket/redis-broker');
 
 // Every script uses one key, so that they also work in a Redis Cluster.
 const CREATE = `
@@ -31,13 +32,14 @@ const BATCH = 1000; // Lua limits how many arguments unpack() can pass on.
 
 /**
  * Sessions for auth() in Redis, so that they outlive a restart and several servers share them.
- * @param {object} client - A connected client of the `redis` or `ioredis` package.
+ * @param {object} client - A connected client of the `redis` or `ioredis` package. A copy of it listens for sessions
+ *   that end, once a WebSocket is open.
  * @param {object} [options]
  * @param {string} [options.prefix='session:'] - Start of the keys.
  * @param {number} [options.timeout=1000] - Milliseconds to wait for Redis.
  */
 function redisSessions(client, { prefix = 'session:', timeout = 1000 } = {}) {
-    if (!client || typeof client.eval !== 'function') throw new TypeError('redisSessions() needs a client of the redis or ioredis package');
+    if (!client || ['eval', 'publish', 'duplicate'].some((name) => typeof client[name] !== 'function')) throw new TypeError('redisSessions() needs a client of the redis or ioredis package');
     const run = createScriptRunner(client, timeout);
     const sessionKey = (id) => prefix + id;
     const userKey = (user) => `${prefix}user:${user}`;
@@ -46,6 +48,8 @@ function redisSessions(client, { prefix = 'session:', timeout = 1000 } = {}) {
     const addToUser = (id, { user, expiresAt }) => run(ADD_TO_USER, userKey(user), Date.now(), expiresAt, id, Math.max(expiresAt - Date.now(), 1));
 
     return {
+        // Tells the other servers which sessions have ended, so that they close the WebSockets.
+        ...redisBroker(client, { channel: `${prefix}ended`, timeout }),
         async create(id, session) {
             await run(CREATE, sessionKey(id), ...toArguments(session));
             // Afterwards: a deleteUser() in between would remove the id and leave a session that nobody can find.
