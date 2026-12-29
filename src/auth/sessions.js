@@ -5,6 +5,7 @@ const HttpError = require('../core/HttpError');
 const parseDuration = require('../utils/duration');
 const { signature, isEqual } = require('./jwt');
 const MemorySessions = require('./memory-sessions');
+const createSessionSockets = require('./session-sockets');
 const unauthorized = require('./unauthorized');
 
 const OPTIONS = ['store', 'expiresIn', 'reuseWindow', 'instantLogout'];
@@ -74,6 +75,13 @@ function createSessions(options, { secrets, issuer, audience, lifetime, sign }) 
         return session && session.expiresAt > Date.now() ? session : null;
     }
 
+    const sockets = createSessionSockets(store, find);
+
+    async function end(id) {
+        await ask(store, 'delete', id);
+        sockets.announce({ sid: id });
+    }
+
     const createAnswer = (id, { claims, count, expiresAt }) => ({
         token: sign({ ...claims, sid: id }),
         refreshToken: createToken(id, count),
@@ -105,7 +113,7 @@ function createSessions(options, { secrets, issuer, audience, lifetime, sign }) 
             if (renewClaims) {
                 const renewed = await renewClaims(structuredClone(claims));
                 if (!renewed) {
-                    await ask(store, 'delete', id);
+                    await end(id);
                     throw unauthorized('Invalid refresh token', true);
                 }
                 claims = { ...renewed, sub: claims.sub };
@@ -118,23 +126,33 @@ function createSessions(options, { secrets, issuer, audience, lifetime, sign }) 
 
         if (!session) throw unauthorized('Invalid refresh token', true);
         if (session.count === count + 1 && Date.now() - session.refreshedAt < reuseWindow * 1000) return createAnswer(id, session);
-        await ask(store, 'delete', id);
+        await end(id);
         throw unauthorized('Invalid refresh token', true);
     }
 
     async function logout(token) {
         const sent = readToken(token);
-        if (sent) await ask(store, 'delete', sent.id);
+        if (sent) await end(sent.id);
     }
 
     async function logoutAll(user) {
         if (!['string', 'number'].includes(typeof user) || user === '') throw new TypeError('logoutAll() needs the id of a user');
         await ask(store, 'deleteUser', String(user));
+        sockets.announce({ user: String(user) });
     }
 
     /** Refuses the access tokens of a session that has ended. Tokens from sign() belong to none. */
-    async function check({ sid }) {
-        if (instantLogout && sid !== undefined && !await find(sid)) throw unauthorized('Session ended', true);
+    async function check(req, claims) {
+        const { sid } = claims;
+        if (sid === undefined) return;
+        if (req.isWebSocket) {
+            try {
+                await sockets.watch(req, claims);
+            } catch (err) {
+                throw new HttpError(503, undefined, { cause: err, expose: false });
+            }
+        }
+        if (instantLogout && !await find(sid)) throw unauthorized('Session ended', true);
     }
 
     return { login, refresh, logout, logoutAll, check };

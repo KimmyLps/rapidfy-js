@@ -260,9 +260,11 @@ app.post('/logout', async (req, res) => {
 
 A refresh token works once, so the client must store the new one each time. If an old one comes back after the `reuseWindow`, somebody has a copy: the session ends, and the user has to log in again. While the store does not answer, requests with a session get status 503.
 
-In a browser, keep the refresh token away from scripts, in a cookie: `res.cookie('refresh', refreshToken, { maxAge: refreshExpiresIn, secure: true, sameSite: 'strict' })`. An open WebSocket is not closed by a logout, only by `closeOnExpiry()` or `socket.close()`.
+In a browser, keep the refresh token away from scripts, in a cookie: `res.cookie('refresh', refreshToken, { maxAge: refreshExpiresIn, secure: true, sameSite: 'strict' })`.
 
-For another database, pass a `store` with the methods `create`, `get`, `replace`, `delete` and `deleteUser`; the TypeScript type `SessionStore` describes them.
+When a session ends, its [WebSockets](#websocket) are closed with code 4002 and the reason "Session ended", also on other servers that use the same Redis. They stay open while the session lasts, so they do not need `closeOnExpiry()`. If a server misses the message, e.g. because Redis was away, it notices within a minute.
+
+For another database, pass a `store` with the methods `create`, `get`, `replace`, `delete` and `deleteUser`; the TypeScript type `SessionStore` describes them. `publish` and `subscribe` are optional: without them, other servers close the WebSockets within a minute instead of at once.
 
 ## API documentation
 
@@ -326,7 +328,7 @@ In the browser: `new WebSocket('wss://example.com/chat/1')`. Middleware runs bef
 | `heartbeat` | Milliseconds between checks that the client is still there (`30000`) |
 | `protocols` | Subprotocols, best first |
 
-Browsers cannot send an `Authorization` header with a WebSocket. Put the token in a cookie and read it with `getToken: (req) => req.bearerToken() || req.cookies.token`. Login is only checked when the connection opens, so close the connection when the token ends, and with `socket.close()` when the user loses access:
+Browsers cannot send an `Authorization` header with a WebSocket. Put the token in a cookie and read it with `getToken: (req) => req.bearerToken() || req.cookies.token`. Login is only checked when the connection opens. With [`sessions`](#refresh-tokens-and-logout) the connection closes when the user logs out. Without them, close it when the token ends, and with `socket.close()` when the user loses access:
 
 ```javascript
 app.ws('/chat/:room', auth.requireLogin, (socket, req) => {
