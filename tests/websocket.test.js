@@ -266,6 +266,28 @@ describe('several processes', () => {
         await Promise.all([second, late].map((app) => counted(app, 1)));
     });
 
+    test('a process says goodbye before its onClose hooks close the broker', async () => {
+        const bus = createBus();
+        const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+        let isClosed = false;
+        const publish = (message) => {
+            if (isClosed) throw new Error('Redis is not connected');
+            return bus.publish(message);
+        };
+        const [first, second] = [createRooms(bus), createRooms({ publish, subscribe: bus.subscribe }, { logErrors: true })];
+        second.onClose(() => { isClosed = true; }); // Runs first, because it was added last.
+        await start(first);
+        await connect(await start(second), '/1');
+        const until = async (count) => {
+            for (let i = 0; i < 200 && first.sockets.count(1) !== count; i++) await new Promise((resolve) => { setTimeout(resolve, 5); });
+            expect(first.sockets.count(1)).toBe(count);
+        };
+        await until(1);
+        await second.close();
+        await until(0);
+        expect(log).not.toHaveBeenCalled();
+    });
+
     test('a message about someone who joined arrives after they are counted', async () => {
         const bus = createBus();
         const [first, second] = [createRooms(bus), createRooms(bus)];
