@@ -1,0 +1,30 @@
+name: CodeQL
+
+# Looks for security problems in the code. Results are under Security > Code scanning.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          config: |
+            paths-ignore:
+              - src/docs/swagger-ui
+              - tests
+
+      - uses: github/codeql-action/analyze@v4
