@@ -1,0 +1,11 @@
+{
+  "name": "rapidfy-js-benchmark",
+  "private": true,
+  "description": "Speed of RapidfyJS and Express, measured with the same requests",
+  "license": "MIT",
+  "dependencies": {
+    "express": "5.3.0",
+    "multer": "^2.5.0",
+    "zod": "4.6.7"
+  }
+}

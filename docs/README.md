@@ -28,4 +28,10 @@ New here? Begin with the [quick start](../README.md#quick-start). These guides d
 * [Plugins](plugins.md): extend the application
 * [Going to production](production.md): proxies, nginx and shutdown
 
+## Before you choose it
+
+* [What is inside](what-is-inside.md): what each part is built on, and the protections
+* [Use with other libraries](other-libraries.md): Drizzle, Prisma, BullMQ, Socket.IO and zod
+* [Speed](../benchmark/README.md): a comparison with Express that you can repeat
+
 Upgrading from 1.x? The [changelog](../CHANGELOG.md#upgrading-from-1x) lists what to check.
