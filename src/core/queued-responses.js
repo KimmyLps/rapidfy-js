@@ -25,6 +25,9 @@ function watchQueued(req, res) {
         socket.once('close', () => closeAll(responses));
     }
     responses.add(res);
+    // Our listener must not use up the number after which Node.js warns about a leak. 0 means no limit.
+    const limit = res.getMaxListeners();
+    if (limit > 0) res.setMaxListeners(limit + 1);
     res.once('close', () => responses.delete(res));
 }
 

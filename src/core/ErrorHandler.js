@@ -77,4 +77,4 @@ function handleError(req, res, thrown, settings = {}) {
     res.end(body);
 }
 
-module.exports = Object.assign(handleError, { logError });
+module.exports = Object.assign(handleError, { logError, resolveStatus });

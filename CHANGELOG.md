@@ -10,6 +10,7 @@
 - `app.observe()` costs much less: a small route with metrics and without logs answers about 1.5 times as many requests per second as before. The rest of the cost comes from Node.js itself, and is smaller in newer versions. What it reports is the same.
 - Files up to 64 KB are sent more than twice as fast by `static()` and `res.sendFile()`.
 - When a client sent its next request before the answer to the last one was out and then left, files stayed open and `http_server_active_requests` never went down again. Both are fixed, and `req.signal` now reports it too.
+- `app.observe()` no longer logs an error when a client leaves before it has received an answer such as 404. The request counts as `aborted`, like the others.
 - The package takes less than half the space after installation. Swagger UI (`ui: 'swagger'`) is now stored compressed, and works as before.
 
 ## 2.0.1
