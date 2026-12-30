@@ -2,9 +2,15 @@
 
 const fs = require('fs');
 const path = require('path');
-const { pipeline } = require('stream');
+const { finished, pipeline } = require('stream');
 const HttpError = require('../core/HttpError');
 const { mimeType } = require('./mime');
+
+/**
+ * Up to this many bytes are read at once instead of streamed, which takes far fewer steps.
+ * It is the size of one piece of a stream, so slow clients do not make it take more memory.
+ */
+const SMALL = 64 * 1024;
 
 /** Resolves a file path and, when a root is given, refuses to leave it. */
 function resolveFile(filePath, root) {
@@ -40,8 +46,20 @@ function parseRange(header, size) {
     return start > end || start >= size ? 'invalid' : { start, end };
 }
 
+/** Reads one part of an open file. */
+async function readPart(handle, start, length) {
+    const buffer = Buffer.allocUnsafe(length);
+    let filled = 0;
+    while (filled < length) {
+        const { bytesRead } = await handle.read(buffer, filled, length - filled, start + filled);
+        if (bytesRead === 0) throw new Error('The file became shorter while it was read');
+        filled += bytesRead;
+    }
+    return buffer;
+}
+
 /**
- * Streams a file with conditional requests (304) and byte ranges (206).
+ * Sends a file with conditional requests (304) and byte ranges (206).
  * @returns {Promise<void>} Rejects with an HttpError before anything has been sent.
  */
 async function sendFile(req, res, filePath, options = {}) {
@@ -90,10 +108,25 @@ async function sendFile(req, res, filePath, options = {}) {
             res.statusCode = 206;
             res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${stats.size}`);
         }
-        res.setHeader('Content-Length', range ? range.end - range.start + 1 : stats.size);
+        const length = range ? range.end - range.start + 1 : stats.size;
+        res.setHeader('Content-Length', length);
 
         if (req.method === 'HEAD' || stats.size === 0) {
             res.end();
+            return;
+        }
+
+        if (length <= SMALL) {
+            const body = await readPart(handle, range ? range.start : 0, length);
+            const opened = handle;
+            handle = null;
+            await opened.close();
+            // The time limit may have answered in the meantime.
+            if (res.headersSent || res.writableEnded || res.destroyed) return;
+            await new Promise((resolve) => {
+                finished(res, () => resolve());
+                res.end(body);
+            });
             return;
         }
 

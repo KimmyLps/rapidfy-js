@@ -38,4 +38,9 @@ async function stopAll() {
     await Promise.all(running.splice(0).map((app) => app.close({ timeout: 100 })));
 }
 
-module.exports = { start, stopAll };
+/** Waits for something that happens a moment later. A test that waits in vain fails with its time limit. */
+async function until(check) {
+    while (!check()) await new Promise((resolve) => { setTimeout(resolve, 5); });
+}
+
+module.exports = { start, stopAll, until };

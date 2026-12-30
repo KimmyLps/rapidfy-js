@@ -21,6 +21,19 @@ function serveStatic(root, options = {}) {
     const base = path.resolve(root);
     const { index = 'index.html', spa = false, ...fileOptions } = options;
 
+    /** @returns {Promise<boolean>} false when there is no such file. */
+    async function trySend(req, res, relative, isGuess = false) {
+        try {
+            await sendFile(req, res, relative, { ...fileOptions, root: base });
+            return true;
+        } catch (err) {
+            if (err.status === 404) return false;
+            // Some systems and permissions allow to look into a folder but not to open it.
+            if (isGuess && ['EACCES', 'EPERM'].includes(err.code)) return false;
+            throw err;
+        }
+    }
+
     return async (req, res, next) => {
         if (req.isWebSocket || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
 
@@ -29,6 +42,9 @@ function serveStatic(root, options = {}) {
         if (segments.some((segment) => segment === '..' || /[/\\\0]/.test(segment))) return next();
         if (fileOptions.dotfiles !== 'allow' && segments.some((segment) => segment.length > 1 && segment.startsWith('.'))) return next();
         let relative = segments.join('/');
+
+        // A path such as "app.js" is nearly always a file, so there is no need to look first whether it is a folder.
+        if (path.extname(relative) && !req.pathname.endsWith('/') && await trySend(req, res, relative, true)) return undefined;
 
         const stats = await fs.promises.stat(resolveFile(relative, base)).catch(() => null);
         if (stats && stats.isDirectory()) {
@@ -43,13 +59,7 @@ function serveStatic(root, options = {}) {
             relative = index;
         }
 
-        try {
-            await sendFile(req, res, relative, { ...fileOptions, root: base });
-        } catch (err) {
-            if (err.status === 404) return next();
-            throw err;
-        }
-        return undefined;
+        return await trySend(req, res, relative) ? undefined : next();
     };
 }
 

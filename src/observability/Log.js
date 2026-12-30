@@ -17,10 +17,21 @@ function describeError(err, depth = 0) {
 
 const isError = (value) => value instanceof Error || Object.prototype.toString.call(value) === '[object Error]';
 
+/** Whether an entry holds only text, numbers and the like, which JSON.stringify can write without help. */
+function isFlat(value) {
+    if (value === null || typeof value !== 'object') return false;
+    for (const name of Object.keys(value)) {
+        const item = value[name];
+        if (typeof item === 'bigint' || (typeof item === 'object' && item !== null)) return false;
+    }
+    return true;
+}
+
 /** JSON.stringify that copes with errors, big numbers and objects that contain themselves: a log line must never fail. */
 function toJson(value) {
     const ancestors = [];
     try {
+        if (isFlat(value)) return JSON.stringify(value);
         return JSON.stringify(value, function replace(key, item) {
             if (typeof item === 'bigint') return String(item);
             if (isError(item)) return describeError(item);
