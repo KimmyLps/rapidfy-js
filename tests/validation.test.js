@@ -96,6 +96,37 @@ test('custom rules in nested lists get the full name of each field', () => {
     expect(fields).toEqual(['orders.0.code=a', 'orders.1.code=b', 'orders.0.items.0.qty=1', 'orders.0.items.1.qty=2', 'orders.1.items.0.qty=3']);
 });
 
+test('a custom rule can keep its context, and replacing an added rule also changes compiled rules', () => {
+    const { runRules, compileRules } = validate;
+    const seen = [];
+    rapidfyJs.addRule('kept', (value, param, context) => seen.push([param, context]) > 0);
+    const compiled = compileRules({ 'items.*.tags.*': 'kept:a' });
+    const req = { body: { items: [{ tags: ['x', 'y'] }, { tags: ['z'] }] } };
+    expect(runRules(req, ['body'], compiled).error).toBe(false);
+    expect(seen.map(([param, { field }]) => `${param} ${field}`)).toEqual(['a items.0.tags.0', 'a items.0.tags.1', 'a items.1.tags.0']);
+    rapidfyJs.addRule('kept', (value) => value !== 'z');
+    expect(Object.keys(runRules(req, ['body'], compiled).errors)).toEqual(['items.1.tags.0']);
+});
+
+test('rules of the same list give one result in any order, and leave the data alone', () => {
+    const body = { items: [{ sku: 'a', size: { w: 1, h: 2 }, x: 1 }, { size: null }, null] };
+    const before = structuredClone(body);
+    const expected = { items: [{ sku: 'a', size: { w: 1 } }, { size: null }, {}] };
+    const rules = [['items.*.size.w', 'integer'], ['items.*.size', 'nullable|object'], ['items', 'required|array'], ['items.*.sku', 'string']];
+    for (const list of [rules, [...rules].reverse()]) {
+        expect(validate({ body }, 'body', Object.fromEntries(list)).validated).toStrictEqual(expected);
+    }
+    expect(body).toEqual(before);
+});
+
+test('files inside a list are found by their place in the list', () => {
+    const file = { mimetype: 'image/png', size: 1 };
+    const req = { body: { items: [{ name: 'a' }, { name: 'b' }] }, files: { items: [{ photo: file }, {}] } };
+    const rules = { 'items.*.name': 'string', 'items.*.photo': 'file|mimes:image/*' };
+    expect(validate(req, 'body', rules).validated).toEqual({ items: [{ name: 'a', photo: file }, { name: 'b' }] });
+    expect(Object.keys(validate(req, 'body', { ...rules, 'items.*.photo': 'required|file' }).errors)).toEqual(['items.1.photo']);
+});
+
 test('custom rules, and mistakes in rules fail loudly', () => {
     rapidfyJs.addRule('even', (value) => value % 2 === 0, '{field} must be even.');
     expect(check(3, 'even').errors.x).toEqual(['X must be even.']);

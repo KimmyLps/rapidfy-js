@@ -138,7 +138,7 @@ app.ws('/chat/:room', auth.requireLogin, (socket, req) => {
 
 ## Speed
 
-RapidfyJS answers small API requests about 3 to 5 times as fast as Express 5. Where most of the time goes into the data itself, the difference is small, and long lists are checked more slowly than with zod.
+RapidfyJS answers small API requests about 3 to 5 times as fast as Express 5. Where most of the time goes into the data itself, the difference is small.
 
 | Requests per second | RapidfyJS | Express 5.3 |
 | --- | ---: | ---: |
@@ -147,9 +147,9 @@ RapidfyJS answers small API requests about 3 to 5 times as fast as Express 5. Wh
 | JSON body with validation (Express with zod) | 17,580 | 6,593 |
 | Large JSON answer, 500 entries | 2,793 | 2,742 |
 | File of 10 KB | 5,528 | 5,070 |
-| JSON body with a list of 1,000 entries, validated (Express with zod) | 866 | 2,331 |
+| JSON body with a list of 1,000 entries, validated (Express with zod) | 2,643 | 2,408 |
 
-Measured in December 2026 with 2.0 beta versions on one CPU core with Node.js 22, as the median of 4 rounds. Results vary by about 25% between rounds, and your application will differ.
+Measured in December 2026 with 2.0 beta versions, and the list of 1,000 entries with the version after 2.0.0, on one CPU core with Node.js 22, as the median of 4 rounds. Results vary by about 25% between rounds, and your application will differ.
 
 ## Requirements
 

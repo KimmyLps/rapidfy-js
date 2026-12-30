@@ -1,184 +1,24 @@
 'use strict';
 
-const net = require('net');
-const parseBytes = require('../utils/bytes');
 const messages = require('./validation-messages');
-
-const isFile = (value) => value !== null && typeof value === 'object' && typeof value.mimetype === 'string' && typeof value.size === 'number';
-
-/** What a size rule measures: text length, numeric value, list length or file size. */
-function measure(value) {
-    if (typeof value === 'string') return { kind: 'string', size: value.length };
-    if (typeof value === 'number') return { kind: 'number', size: value };
-    if (Array.isArray(value)) return { kind: 'array', size: value.length };
-    if (isFile(value)) return { kind: 'file', size: value.size };
-    return null;
-}
-
-function compareSize(value, param, compare) {
-    const measured = measure(value);
-    if (!measured) return true;
-    return compare(measured.size, measured.kind === 'file' ? parseBytes(param) : Number(param));
-}
-
-const isListed = (value, param) => (value === null || typeof value !== 'object') && param.split(',').some((option) => option.trim() === String(value));
-
-const DATE_PARTS = { YYYY: 4, YY: 2, MM: 2, DD: 2, HH: 2, mm: 2, ss: 2 };
-
-function matchesDateFormat(value, format) {
-    if (typeof value !== 'string') return false;
-    const names = [];
-    const source = format
-        .replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')
-        .replace(/YYYY|YY|MM|DD|HH|mm|ss/g, (name) => {
-            names.push(name);
-            return `(\\d{${DATE_PARTS[name]}})`;
-        });
-    const match = new RegExp(`^${source}$`).exec(value);
-    if (!match) return false;
-
-    const part = (name, fallback) => (names.includes(name) ? Number(match[names.indexOf(name) + 1]) : fallback);
-    const year = part('YYYY', names.includes('YY') ? 2000 + part('YY') : 2000);
-    const month = part('MM', 1);
-    const day = part('DD', 1);
-    // Day 0 of the next month is the last day of this one, which also covers leap years.
-    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    return month >= 1 && month <= 12 && day >= 1 && day <= lastDay
-        && part('HH', 0) <= 23 && part('mm', 0) <= 59 && part('ss', 0) <= 59;
-}
-
-function isHttpUrl(value) {
-    if (typeof value !== 'string') return false;
-    try {
-        return ['http:', 'https:'].includes(new URL(value).protocol);
-    } catch {
-        return false;
-    }
-}
-
-/** Rule name -> (value, param, context) => boolean. */
-const rules = {
-    required: (value) => {
-        if (value === null || value === undefined) return false;
-        if (typeof value === 'string') return value.trim() !== '';
-        if (typeof value === 'number') return !Number.isNaN(value);
-        if (Array.isArray(value)) return value.length > 0;
-        if (typeof value === 'object') return Object.keys(value).length > 0;
-        return true;
-    },
-    nullable: () => true,
-    string: (value) => typeof value === 'string',
-    numeric: (value) => typeof value === 'number' && Number.isFinite(value),
-    integer: (value) => Number.isInteger(value),
-    boolean: (value) => typeof value === 'boolean',
-    array: (value) => Array.isArray(value),
-    object: (value) => value !== null && typeof value === 'object' && !Array.isArray(value),
-    email: (value) => typeof value === 'string' && value.length <= 254 && /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(value),
-    url: isHttpUrl,
-    uuid: (value) => typeof value === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value),
-    ip: (value) => typeof value === 'string' && net.isIP(value) !== 0,
-    alpha: (value) => typeof value === 'string' && /^[\p{L}\p{M}]+$/u.test(value),
-    alpha_num: (value) => typeof value === 'string' && /^[\p{L}\p{M}\p{N}]+$/u.test(value),
-    date: (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)
-        && matchesDateFormat(value.slice(0, 10), 'YYYY-MM-DD') && !Number.isNaN(Date.parse(value)),
-    date_format: matchesDateFormat,
-    regex: (value, param, { regex }) => {
-        regex.lastIndex = 0;
-        return typeof value === 'string' && regex.test(value);
-    },
-    // A list needs the "array" rule as well, so that "in:open,paid" always gives one of the two.
-    in: (value, param, { isList }) => (isList && Array.isArray(value) ? value : [value]).every((item) => isListed(item, param)),
-    not_in: (value, param) => (Array.isArray(value) ? value : [value]).every((item) => !isListed(item, param)),
-    same: (value, param, { data }) => value === readPath(data, param),
-    confirmed: (value, param, { data, field }) => value === readPath(data, `${field}_confirmation`),
-    min: (value, param) => compareSize(value, param, (size, limit) => size >= limit),
-    max: (value, param) => compareSize(value, param, (size, limit) => size <= limit),
-    size: (value, param) => compareSize(value, param, (size, limit) => size === limit),
-    between: (value, param) => {
-        const [low, high] = param.split(',');
-        return compareSize(value, low, (size, limit) => size >= limit) && compareSize(value, high, (size, limit) => size <= limit);
-    },
-    file: (value) => (Array.isArray(value) ? value : [value]).every(isFile),
-    mimes: (value, param) => (Array.isArray(value) ? value : [value]).every((file) => isFile(file)
-        && param.split(',').some((type) => (type.trim().endsWith('/*')
-            ? file.mimetype.startsWith(type.trim().slice(0, -1))
-            : file.mimetype === type.trim()))),
-};
+const { builtInRules, isPresent, kindOf } = require('./validation-rules');
+const { readKey, readKeys, writePath, openKeys, openKey } = require('./nested-fields');
 
 const NEEDS_PARAM = new Set(['date_format', 'regex', 'in', 'not_in', 'same', 'min', 'max', 'size', 'between', 'mimes']);
+const customRules = new Map();
 const customMessages = new Map();
 const settings = { locale: 'en' };
 /** More than anybody reads, and it keeps the answer short. */
 const MAX_ERRORS = 100;
 
-// ----------------------------------------------------
-// Reading and writing nested fields ("address.city", "items.*.price")
-// ----------------------------------------------------
-
-const hasOwn = (object, key) => object !== null && typeof object === 'object' && Object.prototype.hasOwnProperty.call(object, key);
-
-const readPath = (data, path) => readKeys(data, path.split('.'));
-
-function readKeys(data, keys) {
-    let current = data;
-    for (const key of keys) {
-        if (!hasOwn(current, key)) return undefined;
-        current = current[key];
-    }
-    return current;
-}
-
-function writePath(target, keys, value, source) {
-    let from = source;
-    let to = target;
-    for (let i = 0; i < keys.length - 1; i++) {
-        from = from[keys[i]];
-        if (!hasOwn(to, keys[i])) to[keys[i]] = Array.isArray(from) ? [] : {};
-        to = to[keys[i]];
-    }
-    to[keys[keys.length - 1]] = value;
-}
-
-/** Creates the objects and lists around a field, as far as the data has them. An entry of a list is never left out. */
-function writeParents(target, keys, source) {
-    let from = source;
-    let to = target;
-    for (const key of keys.slice(0, -1)) {
-        from = hasOwn(from, key) ? from[key] : undefined;
-        if (!hasOwn(to, key)) {
-            if (from !== null && typeof from === 'object') to[key] = Array.isArray(from) ? [] : {};
-            else if (Array.isArray(to)) to[key] = {};
-            else return;
-        }
-        to = to[key];
-        if (to === null || typeof to !== 'object') return;
-    }
-}
-
-/** Replaces each "*" with the indexes that exist in the data. */
-function expandPath(data, keys) {
-    let paths = [[]];
-    for (const key of keys) {
-        if (key !== '*') {
-            paths.forEach((path) => path.push(key));
-            continue;
-        }
-        paths = paths.flatMap((path) => {
-            const list = readKeys(data, path);
-            return Array.isArray(list) ? list.map((_, i) => [...path, String(i)]) : [];
-        });
-    }
-    return paths;
-}
-
-/** What a rule can know about the field it checks. The name is only put together when something asks for it. */
+/** What a custom rule can know about the field it checks. */
 class Context {
-    constructor(data, keys, req, isList) {
-        this.data = data;
-        this.keys = keys;
-        this.req = req;
-        this.isList = isList;
-        this.regex = undefined;
+    constructor(run, regex) {
+        this.data = run.data;
+        this.keys = run.path.map(String);
+        this.req = run.req;
+        this.isList = run.entry.isList;
+        this.regex = regex;
     }
 
     get field() {
@@ -190,6 +30,8 @@ class Context {
 // Compiling and running
 // ----------------------------------------------------
 
+const isBuiltIn = (name) => Object.prototype.hasOwnProperty.call(builtInRules, name);
+
 function parseRule(field, rule) {
     if (rule instanceof RegExp) return { name: 'regex', param: String(rule), regex: rule };
     if (typeof rule === 'function') return { name: 'custom', check: rule };
@@ -198,7 +40,7 @@ function parseRule(field, rule) {
     const colon = rule.indexOf(':');
     const name = (colon === -1 ? rule : rule.slice(0, colon)).trim();
     const param = colon === -1 ? undefined : rule.slice(colon + 1);
-    if (!Object.prototype.hasOwnProperty.call(rules, name)) throw new TypeError(`Unknown validation rule '${name}' for '${field}'`);
+    if (!isBuiltIn(name) && !customRules.has(name)) throw new TypeError(`Unknown validation rule '${name}' for '${field}'`);
     if (NEEDS_PARAM.has(name) && !param) throw new TypeError(`Validation rule '${name}' for '${field}' needs a value, e.g. '${name}:...'`);
 
     const parsed = { name, param };
@@ -207,6 +49,23 @@ function parseRule(field, rule) {
         parsed.regex = literal ? new RegExp(literal[1], literal[2]) : new RegExp(param);
     }
     return parsed;
+}
+
+/** The function that runs a rule. Rules of addRule() are looked up each time, because they can be replaced later. */
+function createCheck(rule, isList) {
+    const { name, param, regex } = rule;
+    if (isBuiltIn(name)) return builtInRules[name](param, { regex, isList });
+    return (value, run) => customRules.get(name)(value, param, new Context(run, regex));
+}
+
+/** Splits 'orders.*.items.*.sku' into the keys between the lists: [['orders'], ['items'], ['sku']]. */
+function splitAtLists(keys) {
+    const parts = [[]];
+    for (const key of keys) {
+        if (key === '*') parts.push([]);
+        else parts.at(-1).push(key);
+    }
+    return parts;
 }
 
 /**
@@ -220,15 +79,25 @@ function compileRules(definition) {
             .filter((rule) => rule !== '')
             .map((rule) => parseRule(field, rule));
         const names = list.map((rule) => rule.name);
+        const keys = field.split('.');
+        const parts = splitAtLists(keys);
+        const isList = names.includes('array');
         return {
             field,
-            keys: field.split('.'),
+            keys,
             rules: list,
+            // "required" and "nullable" are decided before the other rules run.
+            checks: list.filter((rule) => rule.name !== 'required' && rule.name !== 'nullable')
+                .map((rule) => ({ rule, run: rule.check ? null : createCheck(rule, isList) })),
+            lists: parts.slice(0, -1),
+            listPositions: keys.flatMap((key, i) => (key === '*' ? [i] : [])),
+            parents: parts.at(-1).slice(0, -1),
+            lastKey: keys.at(-1),
             hasChildren: fields.some((other) => other.startsWith(`${field}.`)),
             required: names.includes('required'),
             nullable: names.includes('nullable'),
             isFile: names.includes('file') || names.includes('mimes'),
-            isList: names.includes('array'),
+            isList,
             // "" cannot be a value of these fields, so it means that the field was left empty.
             skipsEmptyText: ['integer', 'numeric', 'boolean', 'object', 'file', 'mimes', 'in'].some((name) => names.includes(name)),
             coerceTo: ['integer', 'numeric', 'boolean', 'array'].find((name) => names.includes(name)) || null,
@@ -262,12 +131,109 @@ function formatFieldName(field) {
 function buildMessage(field, pattern, rule, value, options) {
     const custom = options.messages || {};
     const locale = messages[options.locale || settings.locale] || messages.en;
-    const measured = measure(value);
+    const kind = kindOf(value);
     const template = custom[`${pattern}.${rule.name}`] || custom[pattern] || customMessages.get(rule.name)
-        || locale[rule.name] || (measured && locale[`${rule.name}.${measured.kind}`]) || locale.default;
+        || locale[rule.name] || (kind && locale[`${rule.name}.${kind}`]) || locale.default;
     const label = (options.labels && options.labels[pattern]) || formatFieldName(field);
     const param = rule.name === 'between' ? rule.param.replace(',', ' - ') : rule.param;
     return template.replace(/\{field\}/g, () => label).replace(/\{param\}/g, () => param);
+}
+
+/** Runs the rules of a field on one value. Returns the message of the first rule that fails, or null. */
+function findFailure(run, value) {
+    const { entry, options } = run;
+    for (const { rule, run: check } of entry.checks) {
+        if (check === null) {
+            // A custom function returns true, or a message explaining the problem.
+            const outcome = rule.check(value, new Context(run));
+            if (outcome === true) continue;
+            if (typeof outcome !== 'string') return buildMessage(run.path.join('.'), entry.field, rule, value, options);
+            if (outcome) return outcome;
+        } else if (!check(value, run)) return buildMessage(run.path.join('.'), entry.field, rule, value, options);
+    }
+    return null;
+}
+
+function writeValue(run, target, key, value, isUpload) {
+    // The data has nothing at the place of an upload, so there may be no target yet.
+    if (isUpload) writePath(run.validated, run.path, value, run.data);
+    else target[key] = value;
+}
+
+/**
+ * Checks one value and copies it to the result.
+ * @param {object} run
+ * @param {*} source - The object or list in the data that holds the value.
+ * @param {*} target - Its copy in the result, or undefined if the result cannot have one.
+ * @param {string|number} key
+ */
+function checkValue(run, source, target, key) {
+    const { entry, path } = run;
+    const inList = entry.lastKey === '*';
+    let value = readKey(source, key);
+    let isUpload = false;
+    if (entry.isFile && value === undefined && run.req.files) {
+        value = readKeys(run.req.files, path);
+        if (entry.isList) value = coerce(value, 'array');
+        isUpload = value !== undefined;
+    }
+    if (run.coerceTo !== null) value = coerce(value, run.coerceTo);
+
+    if (value === null && entry.nullable) {
+        writeValue(run, target, key, null, isUpload);
+        return;
+    }
+
+    const present = isPresent(value);
+    const isEmpty = value === null || (!present && typeof value === 'string' && entry.skipsEmptyText);
+    let failure = null;
+    if (!present && entry.required) {
+        failure = buildMessage(path.join('.'), entry.field, { name: 'required' }, value, run.options);
+    } else if (present || (value !== null && typeof value === 'object') || (isEmpty && inList)) {
+        // Empty strings count as "not filled in", but [] and {} still have to follow the rules.
+        failure = findFailure(run, value);
+    }
+
+    if (failure) {
+        run.errors[path.join('.')] = [failure];
+        run.errorCount++;
+    } else if (value !== undefined && (!isEmpty || inList)) {
+        // When nested fields have rules of their own, only those fields are copied. Copying the
+        // whole object would let undeclared keys through.
+        const container = entry.hasChildren && typeof value === 'object' && value !== null;
+        if (!container) writeValue(run, target, key, value, isUpload);
+        else if ((isUpload ? readKeys(run.validated, path) : readKey(target, key)) === undefined) {
+            writeValue(run, target, key, Array.isArray(value) ? [] : {}, isUpload);
+        }
+    }
+}
+
+/**
+ * Walks through the data and the result side by side, so no entry of a list has to be looked up from the top.
+ * @param {object} run
+ * @param {number} depth - How many lists are around `source`.
+ */
+function checkField(run, source, target, depth) {
+    const { entry } = run;
+    if (depth === entry.lists.length) {
+        const { parents } = entry;
+        if (parents.length === 0) checkValue(run, source, target, entry.lastKey);
+        else checkValue(run, readKeys(source, parents), openKeys(target, parents, source), entry.lastKey);
+        return;
+    }
+
+    const list = readKeys(source, entry.lists[depth]);
+    if (!Array.isArray(list) || list.length === 0) return;
+    const copy = openKeys(target, entry.lists[depth], source);
+    const position = entry.listPositions[depth];
+    const holdsValues = position === entry.keys.length - 1;
+    for (let i = 0; i < list.length && run.errorCount < MAX_ERRORS; i++) {
+        const item = list[i];
+        if (item === undefined && !(i in list)) continue;
+        run.path[position] = i;
+        if (holdsValues) checkValue(run, list, copy, i);
+        else checkField(run, item, openKey(copy, i, item), depth + 1);
+    }
 }
 
 function runRules(req, sources, compiled, options = {}) {
@@ -284,82 +250,16 @@ function runRules(req, sources, compiled, options = {}) {
         }
     }
 
-    const errors = {};
-    const validated = {};
-    let errorCount = 0;
-    // Fields of the same list share its entries, so a long list is only walked through once.
-    const prepared = new Set();
-    const expanded = new Map();
-    const expand = (keys) => {
-        const path = keys.join('.');
-        if (!expanded.has(path)) {
-            const last = keys.lastIndexOf('*');
-            const rest = keys.slice(last + 1);
-            if (last === -1) expanded.set(path, [keys]);
-            else if (rest.length === 0) expanded.set(path, expandPath(data, keys));
-            else expanded.set(path, expand(keys.slice(0, last + 1)).map((parent) => [...parent, ...rest]));
-        }
-        return expanded.get(path);
-    };
-
-    checks: for (const entry of compiled) {
-        const inList = entry.keys.at(-1) === '*';
-        entry.keys.forEach((key, i) => {
-            if (key !== '*' || i === entry.keys.length - 1) return;
-            const list = entry.keys.slice(0, i + 1);
-            if (prepared.has(list.join('.'))) return;
-            prepared.add(list.join('.'));
-            for (const parent of expand(list)) writeParents(validated, [...parent, ''], data);
-        });
-        for (const keys of expand(entry.keys)) {
-            let value = readKeys(data, keys);
-            if (entry.isFile && value === undefined && req.files) {
-                value = readKeys(req.files, keys);
-                if (entry.isList) value = coerce(value, 'array');
-            }
-            if (entry.coerceTo && text[keys[0]]) value = coerce(value, entry.coerceTo);
-
-            if (value === null && entry.nullable) {
-                writePath(validated, keys, null, data);
-                continue;
-            }
-
-            const present = rules.required(value);
-            const isEmpty = value === null || (!present && typeof value === 'string' && entry.skipsEmptyText);
-            let failure = null;
-            if (!present && entry.required) {
-                failure = buildMessage(keys.join('.'), entry.field, { name: 'required' }, value, options);
-            } else if (present || (value !== null && typeof value === 'object') || (isEmpty && inList)) {
-                // Empty strings count as "not filled in", but [] and {} still have to follow the rules.
-                const context = new Context(data, keys, req, entry.isList);
-                for (const rule of entry.rules) {
-                    context.regex = rule.regex;
-                    if (rule.name === 'custom') {
-                        // A custom function returns true, or a message explaining the problem.
-                        const outcome = rule.check(value, context);
-                        if (outcome !== true) failure = typeof outcome === 'string' ? outcome : buildMessage(keys.join('.'), entry.field, rule, value, options);
-                    } else if (!rules[rule.name](value, rule.param, context)) {
-                        failure = buildMessage(keys.join('.'), entry.field, rule, value, options);
-                    }
-                    if (failure) break; // Report one problem per field at a time.
-                }
-            }
-
-            if (failure) {
-                errors[keys.join('.')] = [failure];
-                errorCount++;
-                if (errorCount === MAX_ERRORS) break checks;
-            } else if (value === undefined || (isEmpty && !inList)) writeParents(validated, keys, data);
-            else {
-                // When nested fields have rules of their own, only those fields are copied. Copying the
-                // whole object would let undeclared keys through.
-                const container = entry.hasChildren && typeof value === 'object' && value !== null;
-                if (!container) writePath(validated, keys, value, data);
-                else if (readKeys(validated, keys) === undefined) writePath(validated, keys, Array.isArray(value) ? [] : {}, data);
-            }
-        }
+    const run = { req, data, options, validated: {}, errors: {}, errorCount: 0, entry: null, path: null, coerceTo: null };
+    for (const entry of compiled) {
+        if (run.errorCount === MAX_ERRORS) break;
+        run.entry = entry;
+        run.path = entry.keys.slice(); // Each "*" is replaced by an index on the way.
+        run.coerceTo = text[entry.keys[0]] ? entry.coerceTo : null;
+        checkField(run, data, run.validated, 0);
     }
 
+    const { errors, errorCount, validated } = run;
     if (errorCount > 0) {
         const locale = messages[options.locale || settings.locale] || messages.en;
         return { error: true, errors, message: locale.summary };
@@ -383,8 +283,8 @@ function validateRequest(req, sources, definition, options) {
 function addRule(name, check, message) {
     if (!/^\w+$/.test(name)) throw new TypeError('Rule names may only contain letters, digits and "_"');
     if (typeof check !== 'function') throw new TypeError(`Rule '${name}' needs a function`);
-    if (Object.prototype.hasOwnProperty.call(rules, name) && !customMessages.has(name)) throw new Error(`Rule '${name}' is built in`);
-    rules[name] = check;
+    if (isBuiltIn(name)) throw new Error(`Rule '${name}' is built in`);
+    customRules.set(name, check);
     customMessages.set(name, message || messages.en.default);
 }
 
