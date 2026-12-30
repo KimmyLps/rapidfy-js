@@ -4,6 +4,7 @@ const context = require('./context');
 const { Span, readParent, errorType } = require('./Span');
 const TraceExporter = require('./TraceExporter');
 const Metrics = require('./Metrics');
+const RequestMetrics = require('./request-metrics');
 const { Log } = require('./Log');
 const addProcessMetrics = require('./process-metrics');
 const traceFetch = require('./fetch');
@@ -28,9 +29,9 @@ class Observation {
         this.error = undefined;
         this.isErrorLogged = false;
         this.span = observer.startSpan(this.method, { remote, kind: 'server', isSkipped: this.isSkipped });
-        this.log = observer.createLog(req);
+        this._log = undefined;
         observer.running++;
-        observer.activeRequests.add(1, this._labels());
+        this.group = observer.requests.begin(this.method, this.scheme);
         res.once('close', () => this._end());
     }
 
@@ -44,8 +45,9 @@ class Observation {
         }
     }
 
-    _labels() {
-        return { http_request_method: this.method, url_scheme: this.scheme };
+    get log() {
+        if (!this._log) this._log = this.observer.createLog(this.req);
+        return this._log;
     }
 
     /** Runs a handler as part of this request, also when it is called from an event that knows nothing of it. */
@@ -70,7 +72,7 @@ class Observation {
     }
 
     _report() {
-        const { observer, req, res, span, method } = this;
+        const { observer, req, res, span } = this;
         const { route } = req;
         const path = route ? String(route.path) : undefined;
         // 101: the connection is a WebSocket now.
@@ -81,6 +83,30 @@ class Observation {
         if (isFailed) type = this.error !== undefined ? errorType(this.error) : String(status);
         else if (isAborted) type = 'aborted'; // The client left.
 
+        if (span.recording) this._describe(path, status, isFailed, type);
+        const seconds = span.end();
+        span.request = { id: req.id }; // Steps that wait for the export must not keep the whole request in memory.
+        observer.requests.end(this.group, seconds, path, status, type);
+        if (this.isSkipped || !observer.settings.logs.requests) return;
+
+        const isUnlogged = isFailed && this.error !== undefined && !this.isErrorLogged && req.settings.logErrors !== false;
+        const level = isFailed ? 'error' : status >= 400 ? 'warn' : 'info';
+        this.log[level](`${req.method} ${req.pathname} ${status === undefined ? 'aborted' : status}`, {
+            method: req.method,
+            path: req.pathname, // Without the query, which can contain keys and personal data.
+            route: path,
+            status,
+            duration_ms: Number((seconds * 1000).toFixed(3)),
+            ip: this.ip,
+            user_agent: req.headers['user-agent'],
+            aborted: isAborted || undefined,
+            err: isUnlogged ? this.error : undefined,
+        });
+    }
+
+    /** Fills the span of a request that is exported. */
+    _describe(path, status, isFailed, type) {
+        const { req, span, method } = this;
         const verb = method === '_OTHER' ? 'HTTP' : method;
         span.name = path ? `${verb} ${path}` : verb;
         const host = splitHost(req.headers.host);
@@ -99,29 +125,9 @@ class Observation {
         });
         if (isFailed) {
             if (this.error !== undefined) span.fail(this.error);
-            else if (span.recording) span.failure = `Status ${status}`;
+            else span.failure = `Status ${status}`;
         }
         span.set('error.type', type);
-
-        const seconds = span.end();
-        span.request = { id: req.id }; // Steps that wait for the export must not keep the whole request in memory.
-        observer.activeRequests.add(-1, this._labels());
-        observer.serverDuration.record(seconds, { ...this._labels(), http_route: path, http_response_status_code: status, error_type: type });
-        if (this.isSkipped || !observer.settings.logs.requests) return;
-
-        const isUnlogged = isFailed && this.error !== undefined && !this.isErrorLogged && req.settings.logErrors !== false;
-        const level = isFailed ? 'error' : status >= 400 ? 'warn' : 'info';
-        this.log[level](`${req.method} ${req.pathname} ${status === undefined ? 'aborted' : status}`, {
-            method: req.method,
-            path: req.pathname, // Without the query, which can contain keys and personal data.
-            route: path,
-            status,
-            duration_ms: Number((seconds * 1000).toFixed(3)),
-            ip: this.ip,
-            user_agent: req.headers['user-agent'],
-            aborted: isAborted || undefined,
-            err: isUnlogged ? this.error : undefined,
-        });
     }
 }
 
@@ -129,6 +135,8 @@ function splitHost(host) {
     const match = /^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(host || '');
     return match ? { name: match[1], port: match[2] && Number(match[2]) } : {};
 }
+
+const isPath = (url, path) => url.startsWith(path) && (url.length === path.length || url[path.length] === '?');
 
 /** Traces, metrics and logs of one application. */
 class Observer {
@@ -155,8 +163,7 @@ class Observer {
         }) : null;
 
         this.metrics = new Metrics();
-        this.serverDuration = this.metrics.histogram('http_server_request_duration_seconds', { help: 'Duration of HTTP server requests.' });
-        this.activeRequests = this.metrics.gauge('http_server_active_requests', { help: 'Requests that are being answered.' });
+        this.requests = new RequestMetrics(this.metrics);
         this.clientDuration = this.metrics.histogram('http_client_request_duration_seconds', { help: 'Time until other services answered a fetch().' });
         this.databaseDuration = this.metrics.histogram('db_client_operation_duration_seconds', { help: 'Duration of database queries.', buckets: DATABASE_BUCKETS });
         addProcessMetrics(this.metrics, app);
@@ -264,7 +271,7 @@ function observe(app, options) {
             res.set('Cache-Control', 'no-store').type('text/plain; version=0.0.4; charset=utf-8').send(await observer.metrics.text());
         });
         // Prometheus asks every few seconds, which would bury the requests of the visitors.
-        observer.settings.skip = (req) => req.url.split('?')[0] === metrics.path || Boolean(skip && skip(req));
+        observer.settings.skip = (req) => isPath(req.url, metrics.path) || Boolean(skip && skip(req));
     }
     return observer;
 }

@@ -1,12 +1,13 @@
 'use strict';
 
 const http = require('http');
+const net = require('net');
 const WebSocket = require('ws');
 const rapidfyJs = require('..');
 const { DatabaseManager } = require('../src/core/DatabaseManager');
 const { describeSql } = require('../src/observability/database');
 const readSettings = require('../src/observability/settings');
-const { start, stopAll } = require('./helpers');
+const { start, stopAll, until } = require('./helpers');
 
 const TRACE = '4bf92f3577b34da6a3ce929d0e0e4736';
 const PARENT = '00f067aa0ba902b7';
@@ -243,6 +244,29 @@ describe('metrics', () => {
         expect(text).toMatch(/process_cpu_seconds_total \d/);
         expect(text).toMatch(/nodejs_eventloop_time_seconds_total\{state="idle"\} \d/);
         expect(text.endsWith('\n')).toBe(true);
+    });
+
+    test('errors, statuses and requests that wait behind another one are counted right', async () => {
+        const app = rapidfyJs({ logErrors: false }).observe({ logs: false });
+        app.get('/broken', () => { throw new TypeError('x'); });
+        app.get('/items', (req, res) => res.status(Number(req.query.status)).end());
+        app.get('/slow', () => {});
+        app.get('/next', () => {});
+        const { fetch: get, port } = await start(app);
+        for (const path of ['/broken', '/broken', '/items?status=200', '/items?status=503', '/items?status=200']) await get(path);
+        const socket = net.connect(port, '127.0.0.1');
+        socket.write('GET /slow HTTP/1.1\r\nHost: a\r\n\r\nGET /next HTTP/1.1\r\nHost: a\r\n\r\n');
+        await until(() => app._observer.running === 2);
+        socket.destroy();
+        await until(() => app._observer.running === 0);
+        const text = await app.metrics.text();
+        const count = (labels) => Number(text.split(`http_server_request_duration_seconds_count{${labels},url_scheme="http"} `)[1].split('\n')[0]);
+        expect(count('error_type="TypeError",http_request_method="GET",http_response_status_code="500",http_route="/broken"')).toBe(2);
+        expect(count('http_request_method="GET",http_response_status_code="200",http_route="/items"')).toBe(2);
+        expect(count('error_type="503",http_request_method="GET",http_response_status_code="503",http_route="/items"')).toBe(1);
+        expect(count('error_type="aborted",http_request_method="GET",http_route="/slow"')).toBe(1);
+        expect(count('error_type="aborted",http_request_method="GET",http_route="/next"')).toBe(1);
+        expect(text).toContain('http_server_active_requests{http_request_method="GET",url_scheme="http"} 0');
     });
 
     test('the address is protected by the guard, and closed unless asked for', async () => {

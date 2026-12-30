@@ -7,6 +7,9 @@
 - `app.docs()` also shows the `Idempotency-Key` header when `idempotency()` was added with `app.use()`, and no longer for GET routes, which do not need it.
 - `app.sockets.closeRoom(room, code, reason)` closes the WebSockets of a room, also on other servers.
 - The typed client knows which routes need an `Idempotency-Key` header, and TypeScript refuses a call without it. If your page sets this header for all calls in `createClient({ headers })`, pass it with each call instead.
+- `app.observe()` costs much less: a small route with metrics and without logs answers about 1.5 times as many requests per second as before. The rest of the cost comes from Node.js itself, and is smaller in newer versions. What it reports is the same.
+- Files up to 64 KB are sent more than twice as fast by `static()` and `res.sendFile()`.
+- When a client sent its next request before the answer to the last one was out and then left, files stayed open and `http_server_active_requests` never went down again. Both are fixed, and `req.signal` now reports it too.
 
 ## 2.0.1
 

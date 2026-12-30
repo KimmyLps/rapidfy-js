@@ -8,6 +8,7 @@ const { Request } = require('./Request');
 const Response = require('./Response');
 const { RouterClass, changes, createLayers, flattenRoutes } = require('./Router');
 const { splitPath, readParams, matchPrefix } = require('./path-pattern');
+const watchQueued = require('./queued-responses');
 const { assertTimeout, cancel, isCancellation } = require('./cancellation');
 const createDocs = require('../docs');
 const observe = require('../observability');
@@ -377,6 +378,7 @@ class Application extends RouterClass {
             const fail = () => { throw err; };
             pipeline = [...compiled.before, { fn: fail }, ...compiled.after];
         }
+        if (!res.socket && req.socket) watchQueued(req, res);
         if (this._observer) this._observer.begin(req, res);
         this._run(req, res, pipeline, segments);
     }

@@ -1,10 +1,11 @@
 'use strict';
 
 const fs = require('fs');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const rapidfyJs = require('..');
-const { start, stopAll } = require('./helpers');
+const { start, stopAll, until } = require('./helpers');
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'rapidfy-'));
 fs.mkdirSync(path.join(folder, 'public/sub'), { recursive: true });
@@ -128,6 +129,86 @@ describe('files', () => {
         expect([redirect.status, redirect.headers.get('location')]).toEqual([301, '/assets/sub/?x=1']);
         expect((await request('/assets/nope.txt')).status).toBe(404);
         expect((await request('/assets/.env')).status).toBe(404);
+    });
+
+    test('small files, large files and parts of both arrive complete', async () => {
+        const root = path.join(folder, 'sizes');
+        fs.mkdirSync(root, { recursive: true });
+        const app = create();
+        app.get('/zip/:name', rapidfyJs.compress(), (req, res) => res.sendFile(req.params.name, { root }));
+        app.use(rapidfyJs.static(root));
+        const { fetch: request } = await start(app);
+        for (const size of [0, 1, 65535, 65536, 65537, 200000]) {
+            const bytes = Buffer.alloc(size, 'abcdefg');
+            fs.writeFileSync(path.join(root, `${size}.txt`), bytes);
+            const read = async (url, options) => {
+                const response = await request(url, options);
+                return [response.status, response.headers.get('content-length'), Buffer.from(await response.arrayBuffer())];
+            };
+            expect(await read(`/${size}.txt`)).toEqual([200, String(size), bytes]);
+            expect(await read(`/${size}.txt`, { method: 'HEAD' })).toEqual([200, String(size), Buffer.alloc(0)]);
+            expect((await read(`/zip/${size}.txt`))[2]).toEqual(bytes);
+            if (size > 10) {
+                const range = `bytes=3-${size - 3}`;
+                expect(await read(`/${size}.txt`, { headers: { range } })).toEqual([206, String(size - 5), bytes.subarray(3, size - 2)]);
+            }
+        }
+    });
+
+    test('a folder with a dot in its name still has an index and a redirect', async () => {
+        const root = path.join(folder, 'versions');
+        fs.mkdirSync(path.join(root, 'v1.2'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'v1.2', 'index.html'), 'docs');
+        const app = create();
+        app.use(rapidfyJs.static(root));
+        const { fetch: request } = await start(app);
+        expect((await request('/v1.2')).headers.get('location')).toBe('/v1.2/');
+        expect(await (await request('/v1.2/')).text()).toBe('docs');
+        expect((await request('/v1.3')).status).toBe(404);
+
+        const denied = Object.assign(new Error('denied'), { code: 'EACCES' });
+        jest.spyOn(fs.promises, 'open').mockRejectedValueOnce(denied);
+        expect((await request('/v1.2')).status).toBe(301);
+        jest.restoreAllMocks();
+    });
+
+    test('a file that shrinks while it is read gives an error, not half an answer', async () => {
+        const { json } = await files();
+        const { open } = fs.promises;
+        let isClosed = false;
+        jest.spyOn(fs.promises, 'open').mockImplementationOnce(async (...args) => {
+            const handle = await open(...args);
+            handle.on('close', () => { isClosed = true; });
+            handle.read = async () => ({ bytesRead: 0 });
+            return handle;
+        });
+        expect((await json('/assets/data.txt')).body.code).toBe(500);
+        expect(isClosed).toBe(true);
+        jest.restoreAllMocks();
+    });
+
+    test('a request that waits behind another one ends with the connection', async () => {
+        const root = path.join(folder, 'waiting');
+        fs.mkdirSync(root, { recursive: true });
+        fs.writeFileSync(path.join(root, 'large.bin'), Buffer.alloc(300000));
+        const app = create();
+        const { open } = fs.promises;
+        const handles = [];
+        jest.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+            const handle = await open(...args);
+            handles.push(handle);
+            return handle;
+        });
+        app.get('/slow', () => {});
+        app.use(rapidfyJs.static(root));
+        const { port } = await start(app);
+        const socket = net.connect(port, '127.0.0.1');
+        socket.write('GET /slow HTTP/1.1\r\nHost: a\r\n\r\nGET /large.bin HTTP/1.1\r\nHost: a\r\n\r\n');
+        await until(() => handles.length === 1);
+        expect(handles[0].fd).toBeGreaterThan(0);
+        socket.destroy();
+        await until(() => handles[0].fd === -1);
+        jest.restoreAllMocks();
     });
 
     test('nothing outside the folder can be read', async () => {
