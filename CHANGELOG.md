@@ -15,6 +15,10 @@
 
 - `req.ip` recognizes an IPv4 address in every IPv6 spelling, such as `::ffff:c000:201`. Behind a proxy that writes addresses like this, `rateLimit()` counted all IPv4 visitors as one.
 
+### Changed since 2.0.0-beta.4
+
+- Validating long lists takes about half the time.
+
 ### Changed since 2.0.0-beta.3
 
 - Middleware with a path treats repeated slashes in the address as one, and `*` and `.` in a path also stand for line breaks.
@@ -23,7 +27,6 @@
 - An answer to a failed validation lists 100 problems at most.
 - `static()` answers 404 for hidden folders, as it does for hidden files.
 - A visitor who reads slowly no longer holds up others who wait for the same answer of `cache()`.
-- Validating long lists takes about half the time.
 
 ### Added since 2.0.0-beta.2
 
