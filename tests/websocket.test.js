@@ -164,6 +164,30 @@ describe('rooms', () => {
         expect(app.sockets.size).toBe(2);
         expect(app.sockets.broadcast('nobody', 'x')).toBe(0);
     });
+
+    test('closeRoom() closes the connections of one room, after the messages before it', async () => {
+        const app = create();
+        app.ws('/rooms/:room', (socket, req) => { socket.join(req.params.room); });
+        const server = await start(app);
+        const [a, b, other] = await Promise.all([connect(server, '/rooms/1'), connect(server, '/rooms/1'), connect(server, '/rooms/2')]);
+        app.sockets.broadcast(1, 'bye');
+        expect(app.sockets.closeRoom(1, 4004, 'Room deleted')).toBe(2);
+        expect(app.sockets.closeRoom(1)).toBe(0); // They are closing already.
+        expect(await a.next()).toBe('bye');
+        expect(await Promise.all([a.closed, b.closed])).toEqual([[4004, 'Room deleted'], [4004, 'Room deleted']]);
+        expect(other.readyState).toBe(WebSocket.OPEN);
+        expect(app.sockets.closeRoom('2')).toBe(1);
+        expect(await other.closed).toEqual([1000, '']);
+    });
+
+    test('closeRoom() reports a wrong code or reason, also when nobody is in the room', () => {
+        const { sockets } = create();
+        for (const code of [0, 999, 1005, 1006, 2000, 5000, '4000', null]) expect(() => sockets.closeRoom('a', code)).toThrow('code');
+        expect(() => sockets.closeRoom('a', 4000, 'ก'.repeat(42))).toThrow('123 bytes');
+        expect(() => sockets.closeRoom('a', 4000, 5)).toThrow('reason');
+        expect(() => sockets.closeRoom({})).toThrow('name of a room');
+        expect(sockets.closeRoom('a', 4000, 'ก'.repeat(41))).toBe(0);
+    });
 });
 
 describe('several processes', () => {
@@ -217,6 +241,24 @@ describe('several processes', () => {
         apps[1].sockets.broadcast(8, 'other');
         expect(await Promise.all([near.next(), far.next(), other.next()])).toEqual(['{"last":true}', '{"last":true}', 'other']);
         expect(await sender.next()).toBe('sent to 1');
+    });
+
+    test('closeRoom() closes the room everywhere, after the messages before it', async () => {
+        const bus = createBus();
+        const apps = [createRooms(bus), createRooms(bus)];
+        const [one, two] = await Promise.all(apps.map(start));
+        const [near, far, other] = await Promise.all([connect(one, '/7'), connect(two, '/7'), connect(two, '/8')]);
+        apps[0].sockets.broadcast(7, 'bye');
+        expect(apps[0].sockets.closeRoom(7, 4004, 'Room deleted')).toBe(1);
+        expect(await far.next()).toBe('bye');
+        expect(await Promise.all([near.closed, far.closed])).toEqual([[4004, 'Room deleted'], [4004, 'Room deleted']]);
+        expect(other.readyState).toBe(WebSocket.OPEN);
+
+        // A broken message must not take the server down.
+        const [[onMessage]] = [...bus.listeners].slice(1);
+        for (const wrong of [{ code: 1 }, {}, { code: 4000, reason: 'a'.repeat(200) }]) onMessage(Buffer.from(`${JSON.stringify({ from: 'x', type: 'close', room: '8', ...wrong })}\n`));
+        apps[0].sockets.broadcast(8, 'still here');
+        expect(await other.next()).toBe('still here');
     });
 
     test('a failing broker is reported once, and clients of the same process still get messages', async () => {

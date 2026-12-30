@@ -31,6 +31,17 @@ export async function use(file: File) {
     await api.get('/files/:name', { params: { name: 5 } });
     await api.put('/photos/:id', { params: { id: 1 }, body: { title: 'a', files: [file] } });
     await api.put('/photos/:id', { params: { id: 1 }, body: new FormData() });
+    const key = crypto.randomUUID();
+    await api.post('/payments', { body: { amount: 1 }, headers: { 'Idempotency-Key': key, 'x-a': '1' }, signal: AbortSignal.timeout(5) });
+    await api.post('/payments', { body: { amount: 1 }, headers: { 'idempotency-key': key } });
+    await api.post('/payments', { body: { amount: 1 }, headers: new Headers({ 'Idempotency-Key': key }) });
+    await api.post('/payments', { body: { amount: 1 }, headers: [['Idempotency-Key', key]] });
+    // @ts-expect-error The key is missing.
+    await api.post('/payments', { body: { amount: 1 } });
+    // @ts-expect-error The key is missing among the headers.
+    await api.post('/payments', { body: { amount: 1 }, headers: { 'x-a': '1' } });
+    await api.post('/drafts');
+    await api.post('/drafts', { headers: { 'x-a': '1' } });
     const text: string = await api.patch('/text', { body: 'a' });
     const pet: Schemas['Pet'] = await api.get('/pets');
     const color: 'black' | "cat's" | 3 | undefined = pet.parent?.['fur-color'];

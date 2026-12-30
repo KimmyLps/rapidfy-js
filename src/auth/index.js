@@ -129,17 +129,23 @@ function auth(options = {}) {
         if (allowed.length === 0 || !allowed.every((name) => typeof name === 'string' && name)) {
             throw new TypeError('requireRole() needs at least one role name');
         }
-        return async (req, res, next) => {
+        return describeLogin(async (req, res, next) => {
             const roles = [].concat(getRoles(await requireUser(req)));
             if (!roles.some((role) => allowed.includes(role))) {
                 throw new HttpError(403, 'You do not have access to this', { headers: { 'WWW-Authenticate': 'Bearer error="insufficient_scope"' } });
             }
             return next();
-        };
+        });
+    }
+
+    /** Lets app.docs() show a lock at the routes behind this login. */
+    function describeLogin(middleware) {
+        middleware.documentation = { login: options.getToken ? 'custom' : 'bearer' };
+        return middleware;
     }
 
     const { login, refresh, logout, logoutAll } = sessions;
-    return { sign, verify, requireLogin, optionalLogin, requireRole, closeOnExpiry, login, refresh, logout, logoutAll };
+    return { sign, verify, requireLogin: describeLogin(requireLogin), optionalLogin, requireRole, closeOnExpiry, login, refresh, logout, logoutAll };
 }
 
 module.exports = auth;

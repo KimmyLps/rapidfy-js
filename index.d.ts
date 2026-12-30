@@ -263,6 +263,11 @@ declare namespace rapidfyJs {
         in(room: string | number): Socket[];
         /** Sends to everyone in the room and returns how many of them are connected to this process. */
         broadcast(room: string | number, data: SocketData, options?: { except?: Socket }): number;
+        /**
+         * Closes the connections of everyone in the room, with use() also in other processes, and returns how many
+         * of them were connected to this process. The code is 1000, or one of your own from 4000 to 4999.
+         */
+        closeRoom(room: string | number, code?: number, reason?: string): number;
         /** Lets broadcasts reach other processes too. Call it once, before the application starts. */
         use(broker: SocketBroker): this;
     }

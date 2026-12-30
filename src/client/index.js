@@ -125,6 +125,9 @@ function toInput(spec, item, operation, template) {
         });
     };
     const fields = [];
+    // Other headers are often the same for every call, so they belong to createClient(). This one never is.
+    const key = [...parameters.values()].find(({ in: place, name, required }) => place === 'header' && required === true && /^idempotency-key$/i.test(name));
+    if (key) fields.push({ name: 'headers', required: true, type: 'IdempotencyHeaders', note: comment(key.description) });
     for (const [name, place] of [['params', 'path'], ['query', 'query']]) {
         const own = section(place);
         if (own.length > 0) fields.push({ name, required: own.some((field) => field.required), type: objectType(own) });

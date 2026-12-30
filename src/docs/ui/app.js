@@ -21,6 +21,7 @@
 
     /** Line icons; the paths are fixed, so nothing from the specification reaches them. */
     const ICONS = {
+        lock: 'M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 017 0V11',
         menu: 'M4 7h16M4 12h16M4 17h10',
         close: 'M6 6l12 12M18 6L6 18',
         copy: 'M9 9h10v10H9zM5 15V5h10',
@@ -397,6 +398,12 @@
         });
     }
 
+    /** Whether a request without a token or key is refused. An empty alternative means that visitors are welcome too. */
+    function isLocked(operation) {
+        const alternatives = operation.security || spec.security || [];
+        return alternatives.length > 0 && alternatives.every((item) => Object.keys(item).length > 0);
+    }
+
     /** Builds the request that the form describes. */
     function buildRequest(endpoint, form) {
         const headers = {};
@@ -732,6 +739,7 @@
                 stationSign(endpoint),
                 heading(nameOf(endpoint)),
                 el('p', { class: 'address' }, el('b', {}, endpoint.method.toUpperCase()), ` ${endpoint.path}`),
+                isLocked(operation) && el('p', { class: 'lock' }, icon('lock'), 'Authorization required'),
                 operation.deprecated && el('p', { class: 'prose bad' }, 'This endpoint is deprecated and may be removed.'),
                 operation.description && prose(operation.description),
                 listed.length > 0 && el('section', {}, el('h2', {}, 'Parameters'),

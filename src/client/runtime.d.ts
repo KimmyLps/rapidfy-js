@@ -15,6 +15,9 @@ export interface CallOptions {
     signal?: AbortSignal;
 }
 
+/** The route does its work once for each key, so every call needs one, e.g. crypto.randomUUID(). */
+export type IdempotencyHeaders = { 'Idempotency-Key': string } | { 'idempotency-key': string } | Headers | Array<[string, string]>;
+
 /** What a route takes: { params, query, body }. */
 export type Input<Method extends keyof Api, Path extends keyof Api[Method]> = Api[Method][Path] extends { input: infer I } ? I : never;
 /** What a route answers. */

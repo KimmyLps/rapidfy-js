@@ -299,6 +299,19 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`WebSocket rooms wi
         await until(async () => Number((await redis[0].admin('PUBSUB', 'NUMSUB', 'rapidfy:sockets'))[1]) === 0);
     });
 
+    test('closeRoom() closes the room on every server, after the messages before it', async () => {
+        try {
+            const apps = await startRooms();
+            const closed = clients.map((client) => new Promise((resolve) => { client.on('close', (code, reason) => resolve([code, String(reason), client.received])); }));
+            apps[0].sockets.broadcast(1, 'bye');
+            assert.equal(apps[0].sockets.closeRoom(1, 4004, 'ลบห้องแล้ว'), 1);
+            assert.deepEqual(await Promise.all(closed), Array(2).fill([4004, 'ลบห้องแล้ว', ['bye']]));
+            await until(() => apps.every((app) => app.sockets.count(1) === 0));
+        } finally {
+            await stopAll();
+        }
+    });
+
     test('listens again after the connection was lost', async () => {
         try {
             const [app] = await startRooms({ channel: 'other' });

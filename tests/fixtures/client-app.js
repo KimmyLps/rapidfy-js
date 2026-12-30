@@ -28,6 +28,8 @@ module.exports = function createApp() {
         res.json({ ...body, names: files.map((file) => file.filename) });
     });
     app.patch('/text', { requestBody: { content: { 'text/plain': { schema: { type: 'string' } } } }, responses: { 200: { content: { 'text/plain': { schema: { type: 'string' } } } } } }, (req, res) => res.type('txt').send(`${req.body}!`));
+    app.post('/payments', { schema: { body: { amount: 'required|integer:32' } } }, rapidfyJs.idempotency(), (req, res) => res.json({ key: req.idempotencyKey }));
+    app.post('/drafts', rapidfyJs.idempotency({ required: false }), echo);
     app.get('/pets', { responses: { 200: { schema: { $ref: '#/components/schemas/Pet' } } } }, (req, res) => res.json({ name: 'a', parent: null }));
     app.get('/picture', (req, res) => res.type('png').send(Buffer.from([1, 2, 3])));
     app.get('/secret', { hidden: true }, echo);

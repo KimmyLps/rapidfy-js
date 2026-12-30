@@ -11,7 +11,7 @@ const { splitPath, readParams, matchPrefix } = require('./path-pattern');
 const { assertTimeout, cancel, isCancellation } = require('./cancellation');
 const createDocs = require('../docs');
 const observe = require('../observability');
-const { createOpenApi } = require('../docs/openapi');
+const { createOpenApi, describeRoute } = require('../docs/openapi');
 const { writeClient, typesFile } = require('../client');
 const { SocketHub } = require('../websocket/SocketHub');
 const { isWebSocketRequest, replayWithoutUpgrade } = require('../websocket/upgrade');
@@ -185,7 +185,7 @@ class Application extends RouterClass {
         typesFile(file); // Report a wrong name now, not when the application starts.
         return this.onStart(() => {
             if (process.env.NODE_ENV === 'production') return;
-            writeClient(this._getSpec ? this._getSpec() : createOpenApi(this.routes(), {}), file);
+            writeClient(this._getSpec ? this._getSpec() : createOpenApi(this._compile().routes.map(describeRoute), {}), file);
         });
     }
 

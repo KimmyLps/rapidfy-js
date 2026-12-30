@@ -24,6 +24,7 @@ The editor completes paths and fields, also in JavaScript, and TypeScript refuse
 
 * The answer has a type if the route describes it: `responses: { 200: { schema: { 'data.*.id': 'required|integer' } } }`. Otherwise it is `any`. The description is not compared with what the handler sends.
 * Fields that take files accept a `File` or `Blob`, and the client then sends a form. You can also pass a `FormData`.
+* Routes with [`idempotency()`](time-limits.md#repeated-requests) need a key in each call: `api.post('/payments', { body, headers: { 'Idempotency-Key': key } })`. Create it once per operation, and use it again when you repeat the call.
 * Commit both files, or write them before you deploy: nothing is written when `NODE_ENV=production`. Routes with `hidden: true` are left out.
 * Without access to the code, use the address or a copy of the OpenAPI document: `npx rapidfy-js client http://localhost:3000/openapi.json src/api.js`.
 

@@ -60,6 +60,17 @@ test('sends forms with files and text, and reads other types', async () => {
     expect((await api.get('/picture')).size).toBe(3);
 });
 
+test('a route with idempotency() asks for its header, also without app.docs()', async () => {
+    const { api, files } = await connect();
+    expect(await api.post('/payments', { body: { amount: 5 }, headers: { 'Idempotency-Key': 'k1' } })).toEqual({ key: 'k1' });
+    expect(files.types).toMatch(/'\/payments': \{\n +input: \{\n +\/\*\* [^\n]*\*\/\n +headers: IdempotencyHeaders;/);
+    expect(files.types.match(/headers: IdempotencyHeaders;/g)).toHaveLength(1);
+
+    const file = path.join(folder, 'pay/api.js');
+    await rapidfyJs().post('/pay', rapidfyJs.idempotency(), (req, res) => res.json(1)).client(file).ready();
+    expect(fs.readFileSync(file.replace('.js', '.d.ts'), 'utf8')).toContain('headers: IdempotencyHeaders;');
+});
+
 test('answers with an error status become an ApiError', async () => {
     const { api, ApiError } = await connect();
     const err = await api.post('/orders', { body: { items: [] } }).catch((thrown) => thrown);

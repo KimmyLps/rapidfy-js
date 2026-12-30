@@ -3,6 +3,7 @@
 const { STATUS_CODES } = require('http');
 const { compileRules } = require('../core/Validator');
 const parseBytes = require('../utils/bytes');
+const { matchPrefix } = require('../core/path-pattern');
 
 const DOCUMENTED = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
 
@@ -26,7 +27,9 @@ function fieldSchema(entry) {
     const suffix = { string: 'Length', array: 'Items' }[schema.type];
     const setLimit = (bound, value) => {
         if (entry.isFile || schema.type === 'object' || schema.type === 'boolean') return;
-        schema[isNumber ? `${bound}imum` : `${bound}${suffix}`] = Number(value);
+        const key = isNumber ? `${bound}imum` : `${bound}${suffix}`;
+        const tightest = bound === 'min' ? Math.max : Math.min;
+        schema[key] = key in schema ? tightest(schema[key], Number(value)) : Number(value);
     };
     const toValue = (text) => (isNumber ? Number(text) : text);
 
@@ -172,6 +175,45 @@ function toOperation(route, template) {
     return operation;
 }
 
+/** A compiled route with what the middleware in front of its handler says about itself. */
+function describeRoute({ method, path, options, pipeline }) {
+    const route = { method, path, options, parameters: [], login: null };
+    if (typeof path !== 'string') return route;
+    const segments = path.split('/').filter(Boolean);
+    for (const { fn, pattern } of pipeline) {
+        const { methods, parameters = [], login } = fn.documentation || {};
+        if (!fn.documentation || (methods && !methods.includes(method)) || (pattern && matchPrefix(pattern, segments) === -1)) continue;
+        route.parameters.push(...parameters);
+        route.login = route.login || login || null;
+    }
+    return route;
+}
+
+/**
+ * Chooses the scheme that describes the token of auth().
+ * @param {object} schemes - What the application has declared.
+ * @param {'bearer'|'custom'} login - 'custom' if the option `getToken` reads the token from another place.
+ */
+function findLoginScheme(schemes, login) {
+    const names = Object.keys(schemes);
+    const bearer = names.find((name) => schemes[name].type === 'http' && String(schemes[name].scheme).toLowerCase() === 'bearer');
+    return bearer || (login === 'custom' && names.length === 1 ? names[0] : null);
+}
+
+/** Adds `security` to the routes behind a login, unless the application describes it itself. */
+function addLogins(spec, logins) {
+    if (Array.isArray(spec.security) && spec.security.length > 0) return;
+    for (const { template, method, login } of logins) {
+        const operation = spec.paths[template] && spec.paths[template][method];
+        if (!operation || operation.security !== undefined) continue;
+        const { components } = spec;
+        const schemes = components.securitySchemes || {};
+        const name = findLoginScheme(schemes, login) || 'bearerAuth';
+        if (!schemes[name]) components.securitySchemes = { ...schemes, [name]: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } };
+        operation.security = [{ [name]: [] }];
+    }
+}
+
 const ERROR_SCHEMA = {
     type: 'object',
     properties: {
@@ -195,19 +237,22 @@ function merge(base, extra) {
 
 /**
  * Creates an OpenAPI 3.1 document.
- * @param {Array} routes - { method, path, options, parameters }, the last ones from middleware.
+ * @param {Array} routes - Of describeRoute().
  * @param {object} options - { info, servers, security, securitySchemes, definition }
  * @param {object[]} [fragments] - Partial documents, e.g. from @openapi comments.
  */
 function createOpenApi(routes, options, fragments = []) {
     const { info = {}, servers, security, securitySchemes, definition = {} } = options;
     const paths = {};
+    const logins = [];
     for (const route of routes) {
         const template = toTemplate(route.path);
         if (!template || !DOCUMENTED.has(route.method) || route.options.hidden) continue;
         paths[template] = paths[template] || {};
         const method = route.method.toLowerCase();
-        if (!paths[template][method]) paths[template][method] = toOperation(route, template);
+        if (paths[template][method]) continue;
+        paths[template][method] = toOperation(route, template);
+        if (route.login) logins.push({ template, method, login: route.login });
     }
 
     let spec = {
@@ -219,7 +264,8 @@ function createOpenApi(routes, options, fragments = []) {
         components: { schemas: { Error: ERROR_SCHEMA }, ...(securitySchemes ? { securitySchemes } : {}) },
     };
     for (const fragment of [...fragments, definition]) spec = merge(spec, fragment);
+    addLogins(spec, logins);
     return spec;
 }
 
-module.exports = { createOpenApi, rulesToSchema };
+module.exports = { createOpenApi, describeRoute, rulesToSchema };

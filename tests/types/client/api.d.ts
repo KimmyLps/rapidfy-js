@@ -86,6 +86,20 @@ export interface Api {
                 id: number;
             };
         };
+        '/payments': {
+            input: {
+                /** A random value per operation, such as a UUID. Repeat it when you send the same request again. */
+                headers: IdempotencyHeaders;
+                body: {
+                    amount: number;
+                };
+            };
+            output: any;
+        };
+        '/drafts': {
+            input: {};
+            output: any;
+        };
     };
     put: {
         '/photos/:id': {
@@ -138,6 +152,9 @@ export interface CallOptions {
     /** Stops the request, e.g. AbortSignal.timeout(5000). */
     signal?: AbortSignal;
 }
+
+/** The route does its work once for each key, so every call needs one, e.g. crypto.randomUUID(). */
+export type IdempotencyHeaders = { 'Idempotency-Key': string } | { 'idempotency-key': string } | Headers | Array<[string, string]>;
 
 /** What a route takes: { params, query, body }. */
 export type Input<Method extends keyof Api, Path extends keyof Api[Method]> = Api[Method][Path] extends { input: infer I } ? I : never;

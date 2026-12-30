@@ -127,6 +127,19 @@ test('files inside a list are found by their place in the list', () => {
     expect(Object.keys(validate(req, 'body', { ...rules, 'items.*.photo': 'required|file' }).errors)).toEqual(['items.1.photo']);
 });
 
+test('integer:bits keeps numbers within an integer column', () => {
+    for (const [bits, max] of [[16, 32767], [32, 2147483647], [64, Number.MAX_SAFE_INTEGER]]) {
+        const rule = `required|integer:${bits}`;
+        const min = bits === 64 ? -max : -max - 1;
+        expect([max, min, max + 1, min - 1].map((value) => passes(value, rule))).toEqual([true, true, false, false]);
+    }
+    expect(passes(2147483648, 'integer')).toBe(true); // Without a size nothing changes.
+    expect(check(2147483648, 'integer:32').errors.x).toEqual(['X must be between -2147483648 - 2147483647.']);
+    expect(check('a', 'integer:32').errors.x).toEqual(['X must be a whole number.']);
+    expect(validate({ query: { id: '7', big: '9007199254740993' } }, 'query', { id: 'integer:32', big: 'integer:64' }).errors).toEqual({ big: [expect.any(String)] });
+    expect(() => check(1, 'integer:5')).toThrow("Validation rule 'integer:5' for 'x' is unknown, expected integer:16, integer:32 or integer:64");
+});
+
 test('custom rules, and mistakes in rules fail loudly', () => {
     rapidfyJs.addRule('even', (value) => value % 2 === 0, '{field} must be even.');
     expect(check(3, 'even').errors.x).toEqual(['X must be even.']);
