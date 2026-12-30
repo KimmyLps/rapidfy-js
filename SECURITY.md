@@ -4,7 +4,7 @@
 
 | Version | Security fixes |
 | ------- | -------------- |
-| 2.x (beta included) | Yes, in the newest release |
+| 2.x | Yes, in the newest release |
 | 1.x | No, please move to 2.x |
 
 Several security problems of 1.x are fixed in 2.0 only. The [changelog](CHANGELOG.md) lists them.

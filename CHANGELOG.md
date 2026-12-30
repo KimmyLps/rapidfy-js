@@ -1,51 +1,8 @@
 # Changelog
 
-## 2.0.0 (beta)
+## 2.0.0
 
-### Fixed since 2.0.0-beta.0
-
-- The `locale` application option also applies to routes with a `schema`. Before, only `req.validate()` used it.
-- The files of an upload are deleted when the request is refused afterwards, e.g. by validation or a login. Before, they stayed on the disk.
-- The documentation includes the `<field>_confirmation` that the `confirmed` rule needs, so trying such a route works.
-- `auth.closeOnExpiry(socket)` replaces the timer that the README suggested. That timer closed the connection at once with `loadUser`, or with a token that lasts longer than 24 days.
-- Rooms with a number and with the same number as text are one room.
-- An error answer to a request without a body no longer closes the connection.
-
-### Fixed since 2.0.0-beta.4
-
-- `req.ip` recognizes an IPv4 address in every IPv6 spelling, such as `::ffff:c000:201`. Behind a proxy that writes addresses like this, `rateLimit()` counted all IPv4 visitors as one.
-
-### Changed since 2.0.0-beta.4
-
-- Validating long lists takes about half the time.
-
-### Changed since 2.0.0-beta.3
-
-- Middleware with a path treats repeated slashes in the address as one, and `*` and `.` in a path also stand for line breaks.
-- Paths with several parameters in one segment, such as `/:year-:month-:day`, are matched in a short time for every address.
-- `rateLimit()` counts IPv6 visitors by their /64 network. Pass `key: (req) => req.ip` for single addresses.
-- An answer to a failed validation lists 100 problems at most.
-- `static()` answers 404 for hidden folders, as it does for hidden files.
-- A visitor who reads slowly no longer holds up others who wait for the same answer of `cache()`.
-
-### Added since 2.0.0-beta.2
-
-- TypeScript works out the type of `req.valid` from the rules of a route's `schema`, also for WebSocket routes and `req.validate()`. `Infer` and `InferSchema` give those types a name. This needs TypeScript 5.3 or newer.
-- `app.client('public/api.js')` and `npx rapidfy-js client` write a client for web pages, with types for the paths, parameters, bodies and described answers of all routes.
-- Time limits: the `timeout` option of the application and of routes answers 503, and `req.signal` stops the work, also when the client leaves.
-- `idempotency()` runs a request such as a payment only once, however often it is sent, and `redisIdempotency()` shares that between servers.
-- `cors()` allows the `Idempotency-Key` header by default.
-- Traces, metrics and logs: `app.observe()` sends OpenTelemetry traces with the database queries and `fetch()` calls of each request, serves metrics for Prometheus, and writes logs that name their request. With `req.trace()`, `req.log` and `app.metrics` you add your own.
-- Background jobs: `jobs()` runs work after the answer, later or on a schedule, and tries again when it fails. With `redisJobs()` the jobs outlive a restart, and several servers share them.
-
-### Changed since 2.0.0-beta.2
-
-- `in:a,b` accepts one value only. Before, a client could also send a list, such as `?status=a&status=b`. For a list, write `array|in:a,b`.
-- Optional fields that were left empty are not in `req.valid`: an empty text for `integer`, `numeric`, `boolean`, `object`, `file` and `in`, and `null` without the `nullable` rule. In a list, such an entry is refused.
-- Lists in `req.valid` keep an entry that has none of the declared fields, as `{}`. Before, it was missing.
-- With `array|file`, a single file also arrives as a list.
-- The documentation marks an object as required when one of its fields is.
-- `autoCleanup` of `formData()` deletes the files when the handler is done. Before, they were gone as soon as the client left, while the handler was still working with them.
+RapidfyJS 2.0 is a rewrite. It fixes security problems of 1.x, and adds API documentation, login, WebSockets, background jobs and more. Existing applications need [a few changes](#upgrading-from-1x).
 
 ### Security fixes
 
@@ -57,6 +14,24 @@
 - Uploads get a random file name, so two files with the same name no longer overwrite each other. Files over the size limit are rejected instead of being cut off silently.
 - `__proto__` keys in JSON, query strings and forms are dropped, and XML with a DOCTYPE is refused.
 - Messages of unexpected errors are hidden when `NODE_ENV=production`.
+
+### Upgrading from 1.x
+
+| Before | Now |
+| --- | --- |
+| Node.js 16 | Node.js 20 or newer |
+| Database drivers were installed with the framework | Install the one you use: `npm install pg`, `mysql2` or `mongodb` |
+| Wrong method on a known path: 404 | 405 with an `Allow` header |
+| `req.params.name` was still encoded (`a%20b`) | Decoded (`a b`) |
+| `?a=1&a=2` gave `'2'` | Gives `['1', '2']` |
+| Unknown validation rules printed a warning | They throw an error |
+| `max` and `min` ignored numbers and lists | They compare the value of numbers and the length of lists |
+| Messages such as `The Name field failed the required validation.` | `Name is required.`, or your own text |
+| `cors({ credentials: true })` allowed every origin | It throws until you set `origin` |
+| Uploads were stored under their original name | `file.tempFilePath` has a random name; set `filename` to choose your own |
+| Extra or oversized files were dropped or cut off | The request fails with 413 |
+| `app.use('/a', router)` ignored the router's own `prefix` | Both are combined |
+| `res.send(buffer)` was sent as `text/html` | `application/octet-stream`; call `res.type()` first to change it |
 
 ### Added
 
@@ -77,24 +52,13 @@
 - Validation: nested fields, 20 new rules, custom rules, and messages in English and Thai.
 - `connectDB`, `query`, `pgQuery`, `mongoDB`, `transaction` and `disconnectDB` are available on the package, as the README always said.
 - TypeScript types, and `npx rapidfy-js new <folder>` to create a project.
-
-### Changed: check these when you upgrade from 1.x
-
-| Before | Now |
-| --- | --- |
-| Node.js 16 | Node.js 20 or newer |
-| Database drivers were installed with the framework | Install the one you use: `npm install pg`, `mysql2` or `mongodb` |
-| Wrong method on a known path: 404 | 405 with an `Allow` header |
-| `req.params.name` was still encoded (`a%20b`) | Decoded (`a b`) |
-| `?a=1&a=2` gave `'2'` | Gives `['1', '2']` |
-| Unknown validation rules printed a warning | They throw an error |
-| `max` and `min` ignored numbers and lists | They compare the value of numbers and the length of lists |
-| Messages such as `The Name field failed the required validation.` | `Name is required.`, or your own text |
-| `cors({ credentials: true })` allowed every origin | It throws until you set `origin` |
-| Uploads were stored under their original name | `file.tempFilePath` has a random name; set `filename` to choose your own |
-| Extra or oversized files were dropped or cut off | The request fails with 413 |
-| `app.use('/a', router)` ignored the router's own `prefix` | Both are combined |
-| `res.send(buffer)` was sent as `text/html` | `application/octet-stream`; call `res.type()` first to change it |
+- TypeScript works out the type of `req.valid` from the rules of a route's `schema`, also for WebSocket routes and `req.validate()`. `Infer` and `InferSchema` give those types a name. This needs TypeScript 5.3 or newer.
+- `app.client('public/api.js')` and `npx rapidfy-js client` write a client for web pages, with types for the paths, parameters, bodies and described answers of all routes.
+- Time limits: the `timeout` option of the application and of routes answers 503, and `req.signal` stops the work, also when the client leaves.
+- `idempotency()` runs a request such as a payment only once, however often it is sent, and `redisIdempotency()` shares that between servers.
+- `cors()` allows the `Idempotency-Key` header by default.
+- Traces, metrics and logs: `app.observe()` sends OpenTelemetry traces with the database queries and `fetch()` calls of each request, serves metrics for Prometheus, and writes logs that name their request. With `req.trace()`, `req.log` and `app.metrics` you add your own.
+- Background jobs: `jobs()` runs work after the answer, later or on a schedule, and tries again when it fails. With `redisJobs()` the jobs outlive a restart, and several servers share them.
 
 ### Fixed
 
@@ -103,3 +67,42 @@
 - PostgreSQL transactions called a method that the driver does not have.
 - Passwords that contain `:` in `req.basicAuth()`, characters split between network packets in bodies, and Thai text without a charset.
 - Calling `next()` in the last handler answers 404 instead of leaving the request open.
+
+### If you used a beta
+
+These changes were made between the beta versions.
+
+**Changed since 2.0.0-beta.4**
+
+- Validating long lists takes about half the time.
+
+**Fixed since 2.0.0-beta.4**
+
+- `req.ip` recognizes an IPv4 address in every IPv6 spelling, such as `::ffff:c000:201`. Behind a proxy that writes addresses like this, `rateLimit()` counted all IPv4 visitors as one.
+
+**Changed since 2.0.0-beta.3**
+
+- Middleware with a path treats repeated slashes in the address as one, and `*` and `.` in a path also stand for line breaks.
+- Paths with several parameters in one segment, such as `/:year-:month-:day`, are matched in a short time for every address.
+- `rateLimit()` counts IPv6 visitors by their /64 network. Pass `key: (req) => req.ip` for single addresses.
+- An answer to a failed validation lists 100 problems at most.
+- `static()` answers 404 for hidden folders, as it does for hidden files.
+- A visitor who reads slowly no longer holds up others who wait for the same answer of `cache()`.
+
+**Changed since 2.0.0-beta.2**
+
+- `in:a,b` accepts one value only. Before, a client could also send a list, such as `?status=a&status=b`. For a list, write `array|in:a,b`.
+- Optional fields that were left empty are not in `req.valid`: an empty text for `integer`, `numeric`, `boolean`, `object`, `file` and `in`, and `null` without the `nullable` rule. In a list, such an entry is refused.
+- Lists in `req.valid` keep an entry that has none of the declared fields, as `{}`. Before, it was missing.
+- With `array|file`, a single file also arrives as a list.
+- The documentation marks an object as required when one of its fields is.
+- `autoCleanup` of `formData()` deletes the files when the handler is done. Before, they were gone as soon as the client left, while the handler was still working with them.
+
+**Fixed since 2.0.0-beta.0**
+
+- The `locale` application option also applies to routes with a `schema`. Before, only `req.validate()` used it.
+- The files of an upload are deleted when the request is refused afterwards, e.g. by validation or a login. Before, they stayed on the disk.
+- The documentation includes the `<field>_confirmation` that the `confirmed` rule needs, so trying such a route works.
+- `auth.closeOnExpiry(socket)` replaces the timer that the README suggested. That timer closed the connection at once with `loadUser`, or with a token that lasts longer than 24 days.
+- Rooms with a number and with the same number as text are one room.
+- An error answer to a request without a body no longer closes the connection.
