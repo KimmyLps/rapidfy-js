@@ -137,7 +137,7 @@ class Application extends RouterClass {
 
     /**
      * Installs a plugin: a function (app, options), or { name, requires, register(app, options) }.
-     * See the README, "Plugins".
+     * See docs/plugins.md in the repository.
      */
     register(plugin, options = {}) {
         installPlugin(this, plugin, options);
@@ -159,7 +159,7 @@ class Application extends RouterClass {
 
     /**
      * Serves interactive API documentation generated from the registered routes.
-     * @param {object} [options] - See the README, "API documentation".
+     * @param {object} [options] - See docs/api-documentation.md in the repository.
      */
     docs(options = {}) {
         createDocs(this, options);
@@ -168,7 +168,7 @@ class Application extends RouterClass {
 
     /**
      * Turns on traces, metrics and logs for every request.
-     * @param {object} [options] - { service, traces, metrics, logs, skip }. See the README, "Traces, metrics and logs".
+     * @param {object} [options] - { service, traces, metrics, logs, skip }. See docs/observability.md in the repository.
      */
     observe(options = {}) {
         if (this._observer) throw new Error('observe() can only be called once');
@@ -177,8 +177,8 @@ class Application extends RouterClass {
     }
 
     /**
-     * Writes a client for web pages, with TypeScript types, each time the application starts. See the README,
-     * "Typed client". It does nothing when NODE_ENV=production, where the files should already exist.
+     * Writes a client for web pages, with TypeScript types, each time the application starts. It does
+     * nothing when NODE_ENV=production, where the files should already exist. See docs/typed-client.md in the repository.
      * @param {string} file - e.g. 'public/api.js'. The types go next to it, in 'public/api.d.ts'.
      */
     client(file) {

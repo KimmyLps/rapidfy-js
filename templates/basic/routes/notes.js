@@ -4,7 +4,8 @@ const rapidfyJs = require('rapidfy-js');
 
 const router = rapidfyJs.Router({ prefix: '/notes', tags: ['Notes'] });
 
-// Kept in memory, so notes are gone after a restart. See the RapidfyJS README for databases.
+// Kept in memory, so notes are gone after a restart. For databases, see
+// https://github.com/KimmyLps/rapidfy-js/blob/main/docs/databases.md
 const notes = new Map();
 let nextId = 1;
 

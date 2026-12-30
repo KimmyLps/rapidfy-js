@@ -28,7 +28,7 @@ npm run dev   # Starts examples/v1 with documentation at http://localhost:3000/d
 
 1. Create a branch from `main`, and keep it to one subject.
 2. Add tests. A bug fix needs a test that fails without the fix.
-3. If the public API changes, update `index.d.ts`, `tests/types/usage.ts` and the README.
+3. If the public API changes, update `index.d.ts`, `tests/types/usage.ts` and the guide in [`docs`](docs/README.md). The README is also the page on npm, so keep it short and link with full addresses.
 4. If users notice the change, add a line to `CHANGELOG.md`.
 5. Give the pull request a title in the form `type: summary`. It becomes the commit message on `main`.
 

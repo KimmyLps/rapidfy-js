@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/KimmyLps/rapidfy-js/security/advisories/new
     about: Report it privately, not in a public issue
   - name: Documentation
-    url: https://github.com/KimmyLps/rapidfy-js#readme
+    url: https://github.com/KimmyLps/rapidfy-js/blob/main/docs/README.md
     about: How to use RapidfyJS
