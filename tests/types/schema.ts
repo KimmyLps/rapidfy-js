@@ -59,6 +59,11 @@ app.post('/c', { schema: { body: { a: 'string' }, headers: {} } }, middleware);
 const orderRules = { id: 'required|integer', kind: ['required', 'in:a,b'] } as const;
 type Order = rapidfyJs.Infer<typeof orderRules>;
 exactly<{ id: number; kind: 'a' | 'b' }>()({} as Order);
+
+const company: rapidfyJs.Infer<{ type: 'required|in:company,person'; taxId: 'required_if:type,company|string' }> = { type: 'company' };
+const taxId: string | undefined = company.taxId;
+// @ts-expect-error Rules cannot be async.
+rapidfyJs.addRule('free', async () => true);
 app.put('/d', { schema: { body: orderRules } }, (req) => exactly<Order>()(req.valid.body));
 
 // Without `as const` the texts are not known.

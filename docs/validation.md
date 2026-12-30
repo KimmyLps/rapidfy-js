@@ -32,11 +32,24 @@ if (result.error) return res.status(400).json({ errors: result.errors });
 
 | Kind | Rules |
 | --- | --- |
-| Presence | `required`, `nullable` |
+| Presence | `required`, `required_if:field,a,b`, `nullable` |
 | Type | `string`, `numeric`, `integer`, `integer:32`, `boolean`, `array`, `object`, `file` |
 | Size | `min:n`, `max:n`, `size:n`, `between:a,b` (length of text and lists, value of numbers, `5mb` for files) |
 | Format | `email`, `url`, `uuid`, `ip`, `alpha`, `alpha_num`, `date`, `date_format:DD/MM/YYYY HH:mm`, `regex:/^a/i`, `mimes:image/png,image/*` |
 | Comparison | `in:a,b`, `not_in:a,b`, `same:other`, `confirmed` (needs a matching `<field>_confirmation`) |
+
+`required_if` makes a field required when another one has one of the values:
+
+```javascript
+{
+  type: 'required|in:company,person',
+  taxId: 'required_if:type,company|string|size:13',
+  'items.*.gift': 'boolean',
+  'items.*.message': 'required_if:items.*.gift,true|string', // The gift field of the same entry
+}
+```
+
+The other field needs rules in the same section, and its full name. If the field is missing, the message is that of `required`. If the condition does not apply, a value that was sent is still checked and kept.
 
 `integer` accepts whole numbers of any size, but a database column does not: a larger number makes the query fail, and the client gets status 500. For values that go into a database, name the size of the column:
 
@@ -58,6 +71,21 @@ Add your own rules, or switch the messages to Thai:
 rapidfyJs.addRule('slug', (value) => /^[a-z0-9-]+$/.test(value), '{field} may only contain a-z, 0-9 and "-".');
 const app = rapidfyJs({ locale: 'th' }); // กรุณาระบุ Name
 ```
+
+### Checks that have to wait
+
+Rules cannot be `async`; RapidfyJS reports an error if one is. Ask the database in the handler, where the other fields have already been checked:
+
+```javascript
+app.post('/users', { schema: { body: { email: 'required|email' } } }, async (req, res) => {
+  if (await findUser(req.valid.body.email)) {
+    throw new rapidfyJs.HttpError(400, 'Validation failed', { details: { email: ['This email is taken.'] } });
+  }
+  // ...
+});
+```
+
+Two requests at the same moment can both pass such a check, so also give the column a unique index.
 
 ## Types from the rules
 
@@ -83,7 +111,7 @@ const orderRules = { id: 'required|integer', note: 'nullable|string' } as const;
 type Order = rapidfyJs.Infer<typeof orderRules>; // { id: number; note?: string | null }
 ```
 
-Fields without a rule for their type, such as `required` alone or only a function, are `any`. A `file` field is one file or a list, because a client can send several; with `array|file` it is always a list.
+A field with `required_if` is optional in the type, because TypeScript cannot see the condition. Fields without a rule for their type, such as `required` alone or only a function, are `any`. A `file` field is one file or a list, because a client can send several; with `array|file` it is always a list.
 
 ---
 

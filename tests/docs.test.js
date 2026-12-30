@@ -122,6 +122,11 @@ test('every file the page and its stylesheet name is served', async () => {
     expect(page).not.toMatch(/ style=|<style/); // The content security policy blocks inline styles.
 });
 
+test('required_if is described, because the field is not always required', () => {
+    const { properties, required } = rulesToSchema({ type: 'required|in:a,b,c', note: 'required_if:type,a,b|string' });
+    expect([required, properties.note]).toEqual([['type'], { type: 'string', description: 'Required if type is a or b' }]);
+});
+
 test('a confirmed field documents the confirmation it needs', () => {
     const { properties, required } = rulesToSchema({ 'user.password': 'required|string|min:8|confirmed', pin: 'confirmed' });
     const password = { type: 'string', minLength: 8 };
