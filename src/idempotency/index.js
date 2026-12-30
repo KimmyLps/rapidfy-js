@@ -179,6 +179,7 @@ function idempotency(options = {}) {
 
     // Shown in the documentation of the routes that use it.
     checkIdempotency.documentation = {
+        methods: ['POST', 'PUT', 'PATCH', 'DELETE'],
         parameters: [{
             name: 'Idempotency-Key',
             in: 'header',

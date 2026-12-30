@@ -290,6 +290,16 @@ describe('idempotency()', () => {
         expect(spec.paths['/pay'].post.parameters).toEqual([expect.objectContaining({ name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', maxLength: 255 } })]);
     });
 
+    test('for every route that it covers, but not for reading requests', async () => {
+        const app = rapidfyJs({ logErrors: false });
+        app.use('/pay', rapidfyJs.idempotency());
+        for (const path of ['/pay', '/other']) app.get(path, (req, res) => res.json(1)).post(path, (req, res) => res.json(1));
+        app.docs();
+        const { paths } = (await (await start(app)).json('/openapi.json')).body;
+        expect(paths['/pay'].post.parameters).toHaveLength(1);
+        expect([paths['/pay'].get.parameters, paths['/other'].post.parameters]).toEqual([undefined, undefined]);
+    });
+
     test('mistakes are reported at start-up', () => {
         expect(() => rapidfyJs.idempotency({ expiresIn: 'soon' })).toThrow(/expiresIn/);
         expect(() => rapidfyJs.idempotency({ store: {} })).toThrow(/store/);

@@ -24,6 +24,7 @@ In the browser: `new WebSocket('wss://example.com/chat/1')`. Middleware runs bef
 | `socket.onClose((code, reason) => ...)`, `socket.close(code, reason)` | Use codes from 4000 to 4999 for your own reasons |
 | `socket.join(room)`, `socket.leave(room)`, `socket.broadcast(room, data)` | Rooms; a closed connection leaves them by itself |
 | `app.sockets.broadcast(room, data)`, `app.sockets.in(room)`, `app.sockets.size` | All open connections; `broadcast` returns the number of receivers |
+| `app.sockets.closeRoom(room, code, reason)` | Closes the connections of everyone in a room and returns how many |
 | `app.sockets.count(room)` | Number of connections in a room. Someone with two open tabs counts twice |
 | `app.sockets.onCount((room, count) => ...)` | Runs shortly after that number changed |
 
@@ -45,6 +46,16 @@ app.ws('/chat/:room', auth.requireLogin, (socket, req) => {
 });
 ```
 
+When a room is deleted, close it for everyone. This does not lock the room, so delete it first and check in the handler of `app.ws()` that it exists:
+
+```javascript
+app.delete('/rooms/:id', auth.requireRole('admin'), async (req, res) => {
+  await deleteRoom(req.params.id);
+  app.sockets.closeRoom(req.params.id, 4004, 'Room deleted');
+  res.sendStatus(204);
+});
+```
+
 An error in a callback closes that connection only. For a server of your own, such as HTTPS, add `server.on('upgrade', app.handleUpgrade)`, and call `await app.ready()` first.
 
 ## Several processes or servers
@@ -59,7 +70,7 @@ await redis.connect();
 app.sockets.use(rapidfyJs.redisBroker(redis)); // Before app.listen()
 ```
 
-`socket.broadcast()` and `app.sockets.broadcast()` stay the same, and `app.sockets.count(room)` counts the connections of all processes. The number that `broadcast()` returns, `app.sockets.in(room)` and `app.sockets.size` only count connections of the same process.
+`socket.broadcast()`, `app.sockets.broadcast()` and `app.sockets.closeRoom()` stay the same, and `app.sockets.count(room)` counts the connections of all processes. The numbers that `broadcast()` and `closeRoom()` return, `app.sockets.in(room)` and `app.sockets.size` only count connections of the same process.
 
 To show how many people are online, let every process tell its own clients:
 
@@ -71,7 +82,7 @@ app.sockets.onCount((room, people) => {
 
 * `listen()` waits until Redis answers. If it does not within `timeout` (`5000` ms), the server reports an `error` and does not start.
 * Changes in other processes reach `count()` a moment later. A process that crashed is still counted for up to 20 seconds. While Redis is down, only the connections of the same process remain in the count.
-* If Redis fails later, broadcasts still reach the clients of the same process, and the error is logged. What the other processes miss in that time is not sent again, so keep messages that must not get lost in a database.
+* If Redis fails later, broadcasts and `closeRoom()` still reach the clients of the same process, and the error is logged. What the other processes miss in that time is not sent again, so keep messages that must not get lost in a database.
 * Applications that share a Redis server need different names: `redisBroker(redis, { channel: 'shop' })`. The database number does not separate them.
 * Anyone who can publish on that Redis server can write to your clients, so do not leave it open to others.
 

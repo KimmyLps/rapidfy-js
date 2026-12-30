@@ -68,6 +68,7 @@ const options: rapidfyJs.RouteOptions = { schema: { body: { id: 'integer' } } };
 app.put('/f', options, (req) => exactly<any>()(req.valid.body));
 app.put('/g', { summary: 'No schema' }, (req) => exactly<any>()(req.valid.body));
 
+app.put('/g2', { schema: { body: { id: 'required|integer:32', kind: 'integer:16|in:1,2' } } }, (req) => exactly<{ id: number; kind?: 1 | 2 }>()(req.valid.body));
 app.route('/h').post({ schema: { body: { on: 'required|boolean' } } }, (req) => exactly<boolean>()(req.valid.body.on));
 app.ws('/i/:room', { schema: { params: { room: 'required|integer' } } }, (socket, req) => { exactly<number>()(req.valid.params.room); });
 app.ws('/j', { schema: { query: { since: 'integer' } } }, middleware, (socket, req) => { exactly<number | undefined>()(req.valid.query.since); });

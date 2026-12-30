@@ -33,10 +33,18 @@ if (result.error) return res.status(400).json({ errors: result.errors });
 | Kind | Rules |
 | --- | --- |
 | Presence | `required`, `nullable` |
-| Type | `string`, `numeric`, `integer`, `boolean`, `array`, `object`, `file` |
+| Type | `string`, `numeric`, `integer`, `integer:32`, `boolean`, `array`, `object`, `file` |
 | Size | `min:n`, `max:n`, `size:n`, `between:a,b` (length of text and lists, value of numbers, `5mb` for files) |
 | Format | `email`, `url`, `uuid`, `ip`, `alpha`, `alpha_num`, `date`, `date_format:DD/MM/YYYY HH:mm`, `regex:/^a/i`, `mimes:image/png,image/*` |
 | Comparison | `in:a,b`, `not_in:a,b`, `same:other`, `confirmed` (needs a matching `<field>_confirmation`) |
+
+`integer` accepts whole numbers of any size, but a database column does not: a larger number makes the query fail, and the client gets status 500. For values that go into a database, name the size of the column:
+
+| Rule | Column | Largest number |
+| --- | --- | --- |
+| `integer:16` | `SMALLINT` | 32,767 |
+| `integer:32` | `INTEGER`, `SERIAL`, `INT` | 2,147,483,647 |
+| `integer:64` | `BIGINT` | 9,007,199,254,740,991, because JavaScript rounds larger ones |
 
 Write an array when a rule contains `|`. Arrays also take regular expressions and functions:
 

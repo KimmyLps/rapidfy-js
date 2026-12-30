@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- New rule `integer:32` accepts only numbers that fit an `INTEGER` column of a database, so that a larger one gets a 400 answer instead of failing in the query. `integer:16` and `integer:64` do the same for `SMALLINT` and `BIGINT`. `integer` alone works as before.
+- `app.docs()` shows the lock by itself for routes behind `auth.requireLogin` and `auth.requireRole()`. What a route says with `security` still counts first.
+- `app.docs()` also shows the `Idempotency-Key` header when `idempotency()` was added with `app.use()`, and no longer for GET routes, which do not need it.
+- `app.sockets.closeRoom(room, code, reason)` closes the WebSockets of a room, also on other servers.
+- The typed client knows which routes need an `Idempotency-Key` header, and TypeScript refuses a call without it. If your page sets this header for all calls in `createClient({ headers })`, pass it with each call instead.
+
 ## 2.0.1
 
 - Validation is faster, above all for long lists: a request with 1,000 entries is answered about 3 times as fast as in 2.0.0. What the rules accept, return and report is the same.

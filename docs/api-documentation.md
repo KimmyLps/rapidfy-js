@@ -15,12 +15,15 @@ app.delete('/orders/:id', {
   summary: 'Cancel an order',
   description: 'Paid orders are refunded.',
   tags: ['Orders'],
-  security: [{ token: [] }],
   responses: { 204: 'Cancelled', 404: 'No order has this id' },
 }, auth.requireLogin, cancelOrder);
 ```
 
-`security` describes a route; it does not protect it. Add middleware for that, like `auth.requireLogin` above. Set `hidden: true` to leave a route out. If you prefer Swagger UI, pass `ui: 'swagger'`.
+Routes behind `requireLogin` or `requireRole()` of [`auth()`](login.md) get a lock by themselves, also when the login was added to a router or with `app.use()`. The lock uses the bearer scheme in `securitySchemes`, or a new one named `bearerAuth`. If your `getToken` reads the token from another place, declare only that scheme, e.g. `{ cookie: { type: 'apiKey', in: 'cookie', name: 'token' } }`.
+
+For a login of your own, write `security: [{ token: [] }]` in the options of the route, or in `app.docs()` for all routes. It replaces the automatic lock, and `security: []` removes it. `security` describes a route; it does not protect it.
+
+Set `hidden: true` to leave a route out. If you prefer Swagger UI, pass `ui: 'swagger'`.
 
 ---
 

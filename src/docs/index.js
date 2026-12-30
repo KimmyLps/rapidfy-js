@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const HttpError = require('../core/HttpError');
 const { joinPaths } = require('../core/path-pattern');
-const { createOpenApi } = require('./openapi');
+const { createOpenApi, describeRoute } = require('./openapi');
 const { readAnnotations } = require('./annotations');
 
 const UIS = {
@@ -14,11 +14,6 @@ const UIS = {
 const ORIGIN = /^https?:\/\/[^/\s;,'"]+/i;
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-
-/** A route with what its middleware says about itself. */
-const describe = ({ method, path: routePath, options, layers }) => ({
-    method, path: routePath, options, parameters: layers.flatMap(({ fn }) => (fn.documentation ? fn.documentation.parameters : [])),
-});
 
 /**
  * Adds the documentation routes to an application.
@@ -52,7 +47,7 @@ function createDocs(app, options = {}) {
     const getSpec = () => {
         // The route list is rebuilt whenever a router changes.
         const { routes } = app._compile();
-        if (cached.routes !== routes) cached = { routes, spec: createOpenApi(routes.map(describe), options, fragments) };
+        if (cached.routes !== routes) cached = { routes, spec: createOpenApi(routes.map(describeRoute), options, fragments) };
         return cached.spec;
     };
 

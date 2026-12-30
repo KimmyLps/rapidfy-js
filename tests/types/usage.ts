@@ -83,6 +83,7 @@ app.ws('/d', { jsn: true }, () => {});
 for (const socket of app.sockets) socket.terminate();
 const online: number = app.sockets.onCount((room, count) => room.repeat(count)).count(7);
 const reached: number = app.sockets.broadcast('news', [1], { except: app.sockets.in('news')[0] });
+const closed: number = app.sockets.closeRoom(7, 4004, 'Room deleted') + app.sockets.closeRoom('news');
 app.sockets.use(rapidfyJs.redisBroker(createClient())).broadcast('news', 1);
 rapidfyJs().sockets.use(rapidfyJs.redisBroker(new IORedis.Redis(), { channel: 'shop', timeout: 500 }));
 rapidfyJs().sockets.use({ publish: (message) => message.byteLength, subscribe: (onMessage) => { onMessage(new Uint8Array(1)); } });

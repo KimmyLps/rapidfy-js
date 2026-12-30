@@ -5,6 +5,13 @@ const { builtInRules, isPresent, kindOf } = require('./validation-rules');
 const { readKey, readKeys, writePath, openKeys, openKey } = require('./nested-fields');
 
 const NEEDS_PARAM = new Set(['date_format', 'regex', 'in', 'not_in', 'same', 'min', 'max', 'size', 'between', 'mimes']);
+/** Limits of 'integer:16', which fits a SMALLINT column, 'integer:32' (INTEGER) and 'integer:64' (BIGINT). */
+const INTEGER_LIMITS = {
+    16: '-32768,32767',
+    32: '-2147483648,2147483647',
+    // JSON.parse() rounds larger numbers, so they would arrive as another number.
+    64: `${Number.MIN_SAFE_INTEGER},${Number.MAX_SAFE_INTEGER}`,
+};
 const customRules = new Map();
 const customMessages = new Map();
 const settings = { locale: 'en' };
@@ -51,6 +58,14 @@ function parseRule(field, rule) {
     return parsed;
 }
 
+/** 'integer:32' stands for two rules, so that each has its own message. */
+function expandRule(field, rule) {
+    if (rule.name !== 'integer' || rule.param === undefined) return [rule];
+    const limits = INTEGER_LIMITS[rule.param.trim()];
+    if (!limits) throw new TypeError(`Validation rule 'integer:${rule.param}' for '${field}' is unknown, expected integer:16, integer:32 or integer:64`);
+    return [{ name: 'integer' }, { name: 'between', param: limits }];
+}
+
 /** The function that runs a rule. Rules of addRule() are looked up each time, because they can be replaced later. */
 function createCheck(rule, isList) {
     const { name, param, regex } = rule;
@@ -77,7 +92,7 @@ function compileRules(definition) {
     return Object.entries(definition).map(([field, value]) => {
         const list = (Array.isArray(value) ? value : typeof value === 'string' ? value.split('|') : [value])
             .filter((rule) => rule !== '')
-            .map((rule) => parseRule(field, rule));
+            .flatMap((rule) => expandRule(field, parseRule(field, rule)));
         const names = list.map((rule) => rule.name);
         const keys = field.split('.');
         const parts = splitAtLists(keys);

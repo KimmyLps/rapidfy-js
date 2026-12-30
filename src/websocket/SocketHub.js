@@ -14,6 +14,14 @@ function encode(data) {
     return { payload: Buffer.from(text), binary: false };
 }
 
+/** Fails on what a WebSocket cannot close with, before anything is sent to other processes. */
+function assertClosing(code, reason) {
+    const isValid = Number.isInteger(code) && ((code >= 1000 && code <= 1014 && ![1004, 1005, 1006].includes(code)) || (code >= 3000 && code <= 4999));
+    if (!isValid) throw new TypeError(`The code to close a WebSocket with must be 1000 or from 4000 to 4999, not ${code}`);
+    if (typeof reason !== 'string') throw new TypeError('The reason to close a WebSocket must be a text');
+    if (Buffer.byteLength(reason) > 123) throw new RangeError('The reason to close a WebSocket can have at most 123 bytes');
+}
+
 /** Ids are numbers in a database and text in a path, but mean the same room. */
 const toRoom = (name) => (typeof name === 'number' ? String(name) : name);
 
@@ -125,6 +133,28 @@ class SocketHub {
         return this._deliver(room, message, except);
     }
 
+    /**
+     * Closes the connections of everyone in a room, with use() also in other processes. It does not keep
+     * anybody from joining again.
+     * @param {string|number} room
+     * @param {number} [code=1000] - Use codes from 4000 to 4999 for your own reasons.
+     * @param {string} [reason] - At most 123 bytes.
+     * @returns {number} How many connections of this process it closed.
+     */
+    closeRoom(room, code = 1000, reason = '') {
+        const name = toRoom(room);
+        if (typeof name !== 'string') throw new TypeError('The name of a room must be a text or a number');
+        assertClosing(code, reason);
+        if (this._broker) this._send({ type: 'close', room: name, code, reason });
+        return this._closeRoom(name, code, reason);
+    }
+
+    _closeRoom(room, code, reason) {
+        const open = this.in(room).filter((connection) => !connection.closed);
+        for (const connection of open) connection.close(code, reason);
+        return open.length;
+    }
+
     _deliver(room, message, except) {
         let count = 0;
         for (const connection of this.in(room)) {
@@ -176,6 +206,13 @@ class SocketHub {
         if (header.from === this._id) return;
         if (header.type === 'broadcast') {
             this._deliver(header.room, { payload: message.subarray(end + 1), binary: header.binary === true });
+        } else if (header.type === 'close') {
+            try {
+                assertClosing(header.code, header.reason);
+                this._closeRoom(header.room, header.code, header.reason);
+            } catch (err) {
+                this._reportBroker(err);
+            }
         } else if (['rooms', 'alive', 'ask', 'bye'].includes(header.type)) {
             try {
                 this._counts.receive(header);

@@ -103,3 +103,77 @@ test('a confirmed field documents the confirmation it needs', () => {
     expect(own.properties.pin_confirmation).toEqual({ type: 'string', minLength: 4, maxLength: 4 });
     expect(own.required.sort()).toEqual(['pin', 'pin_confirmation']);
 });
+
+test('integer:bits documents its limits, and a tighter rule wins in any order', () => {
+    const { properties } = rulesToSchema({ id: 'integer:32', page: 'integer:32|min:1|max:50', size: 'max:50|min:1|integer:32' });
+    expect(properties.id).toEqual({ type: 'integer', minimum: -2147483648, maximum: 2147483647 });
+    expect(properties.page).toEqual({ type: 'integer', minimum: 1, maximum: 50 });
+    expect(properties.size).toEqual(properties.page);
+});
+
+describe('routes behind a login', () => {
+    const secret = 'a'.repeat(32);
+    const auth = rapidfyJs.auth({ secret });
+
+    async function read(define, options) {
+        const app = rapidfyJs({ logErrors: false });
+        define(app);
+        app.docs(options);
+        const { body } = await (await start(app)).json('/openapi.json');
+        const locks = {};
+        for (const [path, item] of Object.entries(body.paths)) {
+            for (const [method, { security }] of Object.entries(item)) locks[`${method} ${path}`] = security;
+        }
+        return { locks, schemes: body.components.securitySchemes };
+    }
+
+    test('get a lock, wherever the login is added', async () => {
+        const { locks, schemes } = await read((app) => {
+            app.use('/admin', auth.requireLogin);
+            app.get('/admin/users/:id', ok);
+            app.get('/administration', ok);
+            app.get('/me', auth.requireLogin, ok);
+            app.delete('/users/:id', auth.requireRole('admin'), ok);
+            app.group('/staff', auth.requireRole('admin', 'editor'), (staff) => { staff.get('/', ok); });
+            const router = rapidfyJs.Router({ prefix: '/v1' });
+            router.use('/orders', auth.requireLogin);
+            router.get('/orders', ok).get('/products', ok);
+            app.use(router);
+            app.get('/feed', auth.optionalLogin, ok);
+            app.get(/^\/x/, auth.requireLogin, ok);
+        });
+        const lock = [{ bearerAuth: [] }];
+        expect(locks).toEqual({
+            'get /admin/users/{id}': lock, 'get /administration': undefined, 'get /me': lock, 'delete /users/{id}': lock,
+            'get /staff': lock, 'get /v1/orders': lock, 'get /v1/products': undefined, 'get /feed': undefined,
+        });
+        expect(schemes).toEqual({ bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } });
+    });
+
+    test('use the scheme that the application names', async () => {
+        const guarded = (app) => app.get('/a', auth.requireLogin, ok);
+        const key = { type: 'apiKey', in: 'header', name: 'X-Key' };
+        const token = { type: 'http', scheme: 'Bearer' };
+        expect(await read(guarded, { securitySchemes: { key, token } })).toEqual({ locks: { 'get /a': [{ token: [] }] }, schemes: { key, token } });
+        expect((await read(guarded, { definition: { components: { securitySchemes: { token } } } })).locks).toEqual({ 'get /a': [{ token: [] }] });
+        const others = await read(guarded, { securitySchemes: { key } });
+        expect([others.locks['get /a'], Object.keys(others.schemes)]).toEqual([[{ bearerAuth: [] }], ['key', 'bearerAuth']]);
+
+        const cookie = { type: 'apiKey', in: 'cookie', name: 'token' };
+        const byCookie = rapidfyJs.auth({ secret, getToken: (req) => req.cookies.token });
+        expect((await read((app) => app.get('/a', byCookie.requireRole('admin'), ok), { securitySchemes: { cookie } })).locks).toEqual({ 'get /a': [{ cookie: [] }] });
+    });
+
+    test('keep what was written by hand', async () => {
+        const securitySchemes = { key: { type: 'apiKey', in: 'header', name: 'X-Key' } };
+        const byHand = await read((app) => {
+            app.get('/a', { security: [{ key: [] }] }, auth.requireLogin, ok);
+            app.get('/b', { security: [] }, auth.requireLogin, ok);
+            app.get('/c', auth.requireLogin, ok);
+        }, { securitySchemes, definition: { paths: { '/c': { get: { security: [{ key: [] }] } } } } });
+        expect(byHand).toEqual({ locks: { 'get /a': [{ key: [] }], 'get /b': [], 'get /c': [{ key: [] }] }, schemes: securitySchemes });
+        // The document already puts a lock on every route.
+        const everywhere = await read((app) => app.get('/a', auth.requireLogin, ok), { securitySchemes, security: [{ key: [] }] });
+        expect(everywhere).toEqual({ locks: { 'get /a': undefined }, schemes: securitySchemes });
+    });
+});
