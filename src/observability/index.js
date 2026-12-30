@@ -1,5 +1,6 @@
 'use strict';
 
+const { resolveStatus } = require('../core/ErrorHandler');
 const context = require('./context');
 const { Span, readParent, errorType } = require('./Span');
 const TraceExporter = require('./TraceExporter');
@@ -78,7 +79,8 @@ class Observation {
         // 101: the connection is a WebSocket now.
         const isAborted = !res.writableFinished && res.statusCode !== 101;
         const status = isAborted && !res.headersSent ? undefined : res.statusCode;
-        const isFailed = status >= 500 || (isAborted && this.error !== undefined);
+        // A visitor who does not wait for a 404 is no failure of the server.
+        const isFailed = status >= 500 || (isAborted && this.error !== undefined && resolveStatus(this.error) >= 500);
         let type;
         if (isFailed) type = this.error !== undefined ? errorType(this.error) : String(status);
         else if (isAborted) type = 'aborted'; // The client left.

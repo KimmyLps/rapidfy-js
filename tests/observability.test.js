@@ -1,7 +1,12 @@
 'use strict';
 
+const { execFile } = require('child_process');
+const fs = require('fs');
 const http = require('http');
 const net = require('net');
+const os = require('os');
+const path = require('path');
+const { promisify } = require('util');
 const WebSocket = require('ws');
 const rapidfyJs = require('..');
 const { DatabaseManager } = require('../src/core/DatabaseManager');
@@ -416,6 +421,48 @@ describe('logs', () => {
         expect(rest).toEqual([]);
         expect(line).toMatchObject({ level: 'info', message: 'GET /slow aborted', aborted: true });
         expect(await app.metrics.text()).toContain('error_type="aborted",http_request_method="GET",http_route="/slow"');
+    });
+
+    test('a client that leaves before it reads a 404 is no error of the server', async () => {
+        const stream = output();
+        const app = rapidfyJs().observe({ logs: { stream } });
+        app.get('/slow', () => {});
+        const { port } = await start(app);
+        const socket = net.connect(port, '127.0.0.1');
+        socket.write('GET /slow HTTP/1.1\r\nHost: a\r\n\r\nGET /missing HTTP/1.1\r\nHost: a\r\n\r\n');
+        await until(() => app._observer.running === 2);
+        await new Promise((resolve) => { setTimeout(resolve, 50); });
+        socket.destroy();
+        await until(() => app._observer.running === 0);
+        const line = stream.json().find(({ path }) => path === '/missing');
+        expect(line).toMatchObject({ level: 'warn', status: 404, aborted: true });
+        expect(line).not.toHaveProperty('err');
+        expect(await app.metrics.text()).toContain('error_type="aborted",http_request_method="GET",http_response_status_code="404"');
+    });
+
+    test('a large file behind another request does not print a warning about memory', async () => {
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'rapidfy-queued-'));
+        fs.writeFileSync(path.join(folder, 'large.js'), 'x'.repeat(200_000));
+        // A process of its own, because Jest hides the warnings of Node.js.
+        const script = `
+            const rapidfyJs = require(${JSON.stringify(path.join(__dirname, '..'))});
+            const app = rapidfyJs({ timeout: 5000 }).observe({ logs: false });
+            app.use(rapidfyJs.compress());
+            app.use(rapidfyJs.static(${JSON.stringify(folder)}));
+            app.get('/slow', (req, res) => { setTimeout(() => res.send('ok'), 50); });
+            const server = app.listen(0, '127.0.0.1', () => {
+                const socket = require('net').connect(server.address().port, '127.0.0.1');
+                socket.write('GET /slow HTTP/1.1\\r\\nHost: a\\r\\n\\r\\nGET /large.js HTTP/1.1\\r\\nHost: a\\r\\nAccept-Encoding: br\\r\\nConnection: close\\r\\n\\r\\n');
+                socket.pipe(process.stdout);
+                socket.on('close', () => app.close());
+            });`;
+        try {
+            const { stdout, stderr } = await promisify(execFile)(process.execPath, ['-e', script], { encoding: 'latin1' });
+            expect(stdout).toContain('Content-Encoding: br');
+            expect(stderr).toBe('');
+        } finally {
+            fs.rmSync(folder, { recursive: true });
+        }
     });
 
     test('middleware can bring a log of its own', async () => {
