@@ -149,6 +149,49 @@ test('custom rules, and mistakes in rules fail loudly', () => {
     expect(() => rapidfyJs.addRule('email', () => true)).toThrow('built in');
 });
 
+test('required_if looks at the value of another field', () => {
+    const rules = { type: 'in:company,shop,person', taxId: 'required_if:type,company,shop|string|size:3' };
+    const run = (body, own = rules) => validate({ body }, 'body', own);
+    for (const body of [{ type: 'company' }, { type: 'shop', taxId: ' ' }, { type: 'company', taxId: null }]) {
+        expect(run(body).errors).toEqual({ taxId: ['Tax id is required.'] });
+    }
+    for (const body of [{}, { type: 'person' }, { type: null }, { type: 'company', taxId: '123' }]) expect(run(body).error).toBe(false);
+    expect(Object.keys(run({ type: 'person', taxId: '1' }).errors)).toEqual(['taxId']); // Still checked when it is there.
+
+    const several = { a: 'boolean', b: 'array|in:x,y', c: 'required_if:a,true|required_if:b,y' };
+    expect([{ a: false, b: ['x'] }, { a: true }, { b: ['x', 'y'] }].map((body) => run(body, several).error)).toEqual([false, true, true]);
+    // Text is compared after it was converted, so every way to write "true" counts.
+    expect(['a=1', 'a=true', 'b=y', 'a=0'].map((text) => validate({ query: Object.fromEntries(new URLSearchParams(text)) }, 'query', several).error))
+        .toEqual([true, true, true, false]);
+
+    expect(validate({ body: { type: 'shop' } }, 'body', rules, { messages: { 'taxId.required': 'Tax id, please.' } }).errors).toEqual({ taxId: ['Tax id, please.'] });
+});
+
+test('required_if in a list looks at the same entry, or at a field outside', () => {
+    const rules = { kind: 'string', 'items.*.gift': 'boolean', 'items.*.note': 'required_if:items.*.gift,true', 'items.*.sku': 'required_if:kind,shop' };
+    const items = [{ gift: true }, { gift: false }, { gift: true, note: 'a' }];
+    expect(Object.keys(validate({ body: { items } }, 'body', rules).errors)).toEqual(['items.0.note']);
+    expect(Object.keys(validate({ body: { kind: 'shop', items: [{}, { sku: 'a' }] } }, 'body', rules).errors)).toEqual(['items.0.sku']);
+});
+
+test('mistakes in required_if fail at start-up', () => {
+    const compile = (definition) => () => validate.compileRules(definition);
+    expect(compile({ a: 'required_if' })).toThrow('needs a value');
+    expect(compile({ a: 'required_if:b', b: 'string' })).toThrow('needs a field and its values');
+    expect(compile({ a: 'required_if:typ,x', type: 'string' })).toThrow("refers to 'typ', which has no rules here");
+    expect(compile({ a: 'required_if:items.*.b,x', 'items.*.b': 'string' })).toThrow('which is in another list');
+});
+
+test('async rules are refused instead of accepting everything', async () => {
+    expect(() => rapidfyJs.addRule('free', async () => false)).toThrow("Rule 'free' cannot be async");
+    expect(() => check('a', [async () => true])).toThrow("The rule function for 'x' cannot be async");
+    // Without the word "async" it only shows when the rule runs.
+    rapidfyJs.addRule('later', () => Promise.reject(new Error('database')));
+    expect(() => check('a', 'later')).toThrow("Rule 'later' cannot be async");
+    expect(() => check('a', [() => Promise.resolve(true)])).toThrow("The rule function for 'x' cannot be async");
+    await new Promise(setImmediate); // A rejection nobody handles would fail here.
+});
+
 test('route schemas validate, convert text and reject with 400', async () => {
     const app = rapidfyJs();
     app.use(rapidfyJs.json());
