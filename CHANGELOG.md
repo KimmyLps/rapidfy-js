@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0
 
 - An `async` rule is an error now. Before, one from `addRule()` accepted every value, whatever it answered, and an `async` function in the rules of a field refused every value. If you have one, move its check to the handler: [how to do that](docs/validation.md#checks-that-have-to-wait).
 - New rule `required_if:type,company` makes a field required when another field has one of the values. A rule of your own with this name needs a new one.

@@ -154,7 +154,7 @@ RapidfyJS answers small API requests about 3 to 4 times as fast as Express 5. Wh
 | JSON body with a list of 1,000 entries, validated (Express with zod) | 2,827 | 1,786 |
 | Large JSON answer, 500 entries | 2,669 | 2,568 |
 
-Measured in December 2026 with the code after version 2.1.1, on one CPU core with Node.js 22 and `NODE_ENV=production`: `wrk` with 64 connections, the median of 5 rounds. Rounds differ by 25% and more, and your application will differ too. The [benchmark folder](https://github.com/KimmyLps/rapidfy-js/blob/main/benchmark/README.md) has all results, and the scripts to repeat them.
+Measured in December 2026 with version 2.2.0, on one CPU core with Node.js 22 and `NODE_ENV=production`: `wrk` with 64 connections, the median of 5 rounds. Rounds differ by 25% and more, and your application will differ too. The [benchmark folder](https://github.com/KimmyLps/rapidfy-js/blob/main/benchmark/README.md) has all results, and the scripts to repeat them.
 
 ## What is inside
 

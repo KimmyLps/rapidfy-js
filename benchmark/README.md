@@ -17,7 +17,7 @@ Compares RapidfyJS with Express 5 for the same requests. Both answer with the sa
 
 Node.js without a framework, short JSON answer: 40,624
 
-Measured on 30 December 2026 with the code after version 2.1.1, on a cloud machine (Intel Xeon, 2.3 GHz) with Node.js 22.24. Rounds on such a machine differ by 25% and more, so do not read anything into small differences: RapidfyJS is not faster than Node.js itself.
+Measured on 30 December 2026 with version 2.2.0, on a cloud machine (Intel Xeon, 2.3 GHz) with Node.js 22.24. Rounds on such a machine differ by 25% and more, so do not read anything into small differences: RapidfyJS is not faster than Node.js itself.
 
 ## How it is measured
 
