@@ -4,7 +4,7 @@ const messages = require('./validation-messages');
 const { builtInRules, isPresent, kindOf } = require('./validation-rules');
 const { readKey, readKeys, writePath, openKeys, openKey } = require('./nested-fields');
 
-const NEEDS_PARAM = new Set(['date_format', 'regex', 'in', 'not_in', 'same', 'min', 'max', 'size', 'between', 'mimes']);
+const NEEDS_PARAM = new Set(['required_if', 'date_format', 'regex', 'in', 'not_in', 'same', 'min', 'max', 'size', 'between', 'mimes']);
 /** Limits of 'integer:16', which fits a SMALLINT column, 'integer:32' (INTEGER) and 'integer:64' (BIGINT). */
 const INTEGER_LIMITS = {
     16: '-32768,32767',
@@ -37,11 +37,18 @@ class Context {
 // Compiling and running
 // ----------------------------------------------------
 
+/** Rules run at once. The promise of an async rule would count as "passed", whatever its answer is. */
+const asyncRuleError = (what) => new TypeError(`${what} cannot be async. Do checks that have to wait, such as a database query, in a handler`);
+const isAsync = (check) => check.constructor.name === 'AsyncFunction';
+
 const isBuiltIn = (name) => Object.prototype.hasOwnProperty.call(builtInRules, name);
 
 function parseRule(field, rule) {
     if (rule instanceof RegExp) return { name: 'regex', param: String(rule), regex: rule };
-    if (typeof rule === 'function') return { name: 'custom', check: rule };
+    if (typeof rule === 'function') {
+        if (isAsync(rule)) throw asyncRuleError(`The rule function for '${field}'`);
+        return { name: 'custom', check: rule };
+    }
     if (typeof rule !== 'string') throw new TypeError(`Invalid rule for '${field}'`);
 
     const colon = rule.indexOf(':');
@@ -66,11 +73,18 @@ function expandRule(field, rule) {
     return [{ name: 'integer' }, { name: 'between', param: limits }];
 }
 
+/** A function can return a promise without being declared as async, which only shows when it runs. */
+function refusePromise(outcome, what) {
+    if (outcome === null || typeof outcome !== 'object' || typeof outcome.then !== 'function') return outcome;
+    Promise.resolve(outcome).catch(() => {}); // Its own failure must not end the process.
+    throw asyncRuleError(what);
+}
+
 /** The function that runs a rule. Rules of addRule() are looked up each time, because they can be replaced later. */
 function createCheck(rule, isList) {
     const { name, param, regex } = rule;
     if (isBuiltIn(name)) return builtInRules[name](param, { regex, isList });
-    return (value, run) => customRules.get(name)(value, param, new Context(run, regex));
+    return (value, run) => refusePromise(customRules.get(name)(value, param, new Context(run, regex)), `Rule '${name}'`);
 }
 
 /** Splits 'orders.*.items.*.sku' into the keys between the lists: [['orders'], ['items'], ['sku']]. */
@@ -83,13 +97,44 @@ function splitAtLists(keys) {
     return parts;
 }
 
+/** Finds the fields that 'required_if:type,company' refers to, so that a typo fails at start-up. */
+function linkConditions(entries) {
+    for (const entry of entries) {
+        entry.conditions = entry.rules.filter((rule) => rule.name === 'required_if').map(({ param }) => {
+            const [name, ...options] = param.split(',').map((text) => text.trim());
+            const rule = `Validation rule 'required_if:${param}' for '${entry.field}'`;
+            if (options.length === 0) throw new TypeError(`${rule} needs a field and its values, e.g. 'required_if:type,company'`);
+            const other = entries.find(({ field }) => field === name);
+            if (!other) throw new TypeError(`${rule} refers to '${name}', which has no rules here`);
+            const shared = other.keys.lastIndexOf('*') + 1;
+            if (other.keys.slice(0, shared).some((key, i) => key !== entry.keys[i])) {
+                throw new TypeError(`${rule} refers to '${name}', which is in another list`);
+            }
+            return { other, shared, options: new Set(options) };
+        });
+    }
+    return entries;
+}
+
+/** Whether a 'required_if' of the field applies to this request. */
+function meetsCondition(run) {
+    const { entry, path, data, text } = run;
+    return entry.conditions.some(({ other, shared, options }) => {
+        const keys = shared === 0 ? other.keys : [...path.slice(0, shared), ...other.keys.slice(shared)];
+        const raw = readKeys(data, keys);
+        // The value that the handler gets counts, so "1" in a query is the "true" of a boolean.
+        const value = text[keys[0]] && other.coerceTo !== null ? coerce(raw, other.coerceTo) : raw;
+        return [].concat(value).some((item) => item !== undefined && item !== null && typeof item !== 'object' && options.has(String(item)));
+    });
+}
+
 /**
  * Turns `{ name: 'required|string|max:255' }` into a list of checks.
  * Use an array instead of a string when a rule itself contains "|".
  */
 function compileRules(definition) {
     const fields = Object.keys(definition);
-    return Object.entries(definition).map(([field, value]) => {
+    return linkConditions(Object.entries(definition).map(([field, value]) => {
         const list = (Array.isArray(value) ? value : typeof value === 'string' ? value.split('|') : [value])
             .filter((rule) => rule !== '')
             .flatMap((rule) => expandRule(field, parseRule(field, rule)));
@@ -101,8 +146,8 @@ function compileRules(definition) {
             field,
             keys,
             rules: list,
-            // "required" and "nullable" are decided before the other rules run.
-            checks: list.filter((rule) => rule.name !== 'required' && rule.name !== 'nullable')
+            // These are decided before the other rules run.
+            checks: list.filter((rule) => !['required', 'required_if', 'nullable'].includes(rule.name))
                 .map((rule) => ({ rule, run: rule.check ? null : createCheck(rule, isList) })),
             lists: parts.slice(0, -1),
             listPositions: keys.flatMap((key, i) => (key === '*' ? [i] : [])),
@@ -117,7 +162,7 @@ function compileRules(definition) {
             skipsEmptyText: ['integer', 'numeric', 'boolean', 'object', 'file', 'mimes', 'in'].some((name) => names.includes(name)),
             coerceTo: ['integer', 'numeric', 'boolean', 'array'].find((name) => names.includes(name)) || null,
         };
-    });
+    }));
 }
 
 /** Query strings, URL parameters and HTML forms only carry text, so typed rules convert it first. */
@@ -160,7 +205,7 @@ function findFailure(run, value) {
     for (const { rule, run: check } of entry.checks) {
         if (check === null) {
             // A custom function returns true, or a message explaining the problem.
-            const outcome = rule.check(value, new Context(run));
+            const outcome = refusePromise(rule.check(value, new Context(run)), `The rule function for '${entry.field}'`);
             if (outcome === true) continue;
             if (typeof outcome !== 'string') return buildMessage(run.path.join('.'), entry.field, rule, value, options);
             if (outcome) return outcome;
@@ -202,7 +247,7 @@ function checkValue(run, source, target, key) {
     const present = isPresent(value);
     const isEmpty = value === null || (!present && typeof value === 'string' && entry.skipsEmptyText);
     let failure = null;
-    if (!present && entry.required) {
+    if (!present && (entry.required || meetsCondition(run))) {
         failure = buildMessage(path.join('.'), entry.field, { name: 'required' }, value, run.options);
     } else if (present || (value !== null && typeof value === 'object') || (isEmpty && inList)) {
         // Empty strings count as "not filled in", but [] and {} still have to follow the rules.
@@ -265,7 +310,7 @@ function runRules(req, sources, compiled, options = {}) {
         }
     }
 
-    const run = { req, data, options, validated: {}, errors: {}, errorCount: 0, entry: null, path: null, coerceTo: null };
+    const run = { req, data, text, options, validated: {}, errors: {}, errorCount: 0, entry: null, path: null, coerceTo: null };
     for (const entry of compiled) {
         if (run.errorCount === MAX_ERRORS) break;
         run.entry = entry;
@@ -299,6 +344,7 @@ function addRule(name, check, message) {
     if (!/^\w+$/.test(name)) throw new TypeError('Rule names may only contain letters, digits and "_"');
     if (typeof check !== 'function') throw new TypeError(`Rule '${name}' needs a function`);
     if (isBuiltIn(name)) throw new Error(`Rule '${name}' is built in`);
+    if (isAsync(check)) throw asyncRuleError(`Rule '${name}'`);
     customRules.set(name, check);
     customMessages.set(name, message || messages.en.default);
 }

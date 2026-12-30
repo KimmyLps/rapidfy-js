@@ -67,6 +67,10 @@ function fieldSchema(entry) {
         const text = `up to ${(parseBytes(limit.param) / 1024 / 1024).toFixed(1).replace(/\.0$/, '')} MB`;
         schema.description = schema.description ? `${schema.description}, ${text}` : `File ${text}`;
     }
+    for (const { other, options } of entry.conditions) {
+        const text = `Required if ${other.field} is ${[...options].join(' or ')}`;
+        schema.description = schema.description ? `${schema.description}. ${text}` : text;
+    }
     if (schema.type === 'array' && !schema.items) schema.items = {};
     if (entry.nullable) schema.type = [schema.type, 'null'];
     return schema;
