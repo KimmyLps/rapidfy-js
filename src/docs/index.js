@@ -1,9 +1,15 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { promisify } = require('util');
+const zlib = require('zlib');
 const HttpError = require('../core/HttpError');
 const { joinPaths } = require('../core/path-pattern');
+const { chooseEncoding } = require('../middleware/compress');
+const { mimeType } = require('../utils/mime');
+const { isFresh } = require('../utils/send-file');
 const { createOpenApi, describeRoute } = require('./openapi');
 const { readAnnotations } = require('./annotations');
 
@@ -11,9 +17,30 @@ const UIS = {
     rapidfy: { folder: path.join(__dirname, 'ui'), index: 'index.html', style: "'self'" },
     swagger: { folder: path.join(__dirname, 'swagger-ui'), index: 'swagger-ui.html', style: "'self' 'unsafe-inline'" },
 };
+const FILE = /\.(css|js|png|svg|woff2)(\.br)?$/;
+const MAX_AGE = 3600;
+const decompress = promisify(zlib.brotliDecompress);
 const ORIGIN = /^https?:\/\/[^/\s;,'"]+/i;
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
+/** Sends a file that the package contains only in its Brotli form, which keeps the package small. */
+async function sendPacked(req, res, name, root) {
+    const packed = `${name}.br`;
+    res.vary('Accept-Encoding').type(mimeType(name));
+    if (chooseEncoding(req.headers['accept-encoding'] || '') === 'br') {
+        return res.sendFile(packed, { root, maxAge: MAX_AGE, headers: { 'Content-Encoding': 'br' } });
+    }
+    // Browsers accept Brotli only over HTTPS and on localhost.
+    const body = await fs.promises.readFile(path.join(root, packed));
+    const etag = `W/"${crypto.createHash('sha1').update(body).digest('base64url')}"`;
+    res.set({ 'Cache-Control': `public, max-age=${MAX_AGE}`, ETag: etag });
+    if (req.headers['if-none-match'] && isFresh(req, etag, 0)) {
+        res.removeHeader('Content-Type');
+        return res.status(304).end();
+    }
+    return res.send(await decompress(body));
+}
 
 /**
  * Adds the documentation routes to an application.
@@ -41,7 +68,7 @@ function createDocs(app, options = {}) {
     const guards = [].concat(options.guard || []);
     const fragments = options.apis ? readAnnotations(options.apis) : [];
     const page = fs.readFileSync(path.join(ui.folder, ui.index), 'utf8');
-    const files = new Set(fs.readdirSync(ui.folder).filter((name) => /\.(css|js|png|svg|woff2)$/.test(name)));
+    const files = new Set(fs.readdirSync(ui.folder).filter((name) => FILE.test(name)));
 
     let cached = { routes: null, spec: null };
     const getSpec = () => {
@@ -68,8 +95,10 @@ function createDocs(app, options = {}) {
     });
 
     app.get(joinPaths(docsPath, ':file'), { hidden: true }, ...guards, (req, res) => {
-        if (!files.has(req.params.file)) throw new HttpError(404, 'File Not Found');
-        return res.sendFile(req.params.file, { root: ui.folder, maxAge: 3600 });
+        const { file } = req.params;
+        if (files.has(`${file}.br`)) return sendPacked(req, res, file, ui.folder);
+        if (!files.has(file) || file.endsWith('.br')) throw new HttpError(404, 'File Not Found');
+        return res.sendFile(file, { root: ui.folder, maxAge: MAX_AGE });
     });
 }
 
