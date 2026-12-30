@@ -71,7 +71,35 @@ test('the Swagger UI option and a guard', async () => {
     expect((await request('/internal/api/')).status).toBe(401);
     expect((await request('/openapi.json')).status).toBe(401);
     expect(await (await request('/internal/api/?key=1')).text()).toContain('data-spec="../../openapi.json"');
-    expect((await request('/internal/api/swagger-ui-bundle.js?key=1')).status).toBe(200);
+    expect((await request('/internal/api/swagger-ui.js?key=1')).status).toBe(200);
+});
+
+test('Swagger UI reaches every client, also one without Brotli', async () => {
+    const app = rapidfyJs({ logErrors: false });
+    app.use(rapidfyJs.compress());
+    app.docs({ ui: 'swagger' });
+    const { fetch: request } = await start(app);
+    const get = (file, encoding, headers) => request(`/docs/${file}`, { headers: { 'accept-encoding': encoding, ...headers } });
+
+    const page = await (await request('/docs/')).text();
+    const files = [...page.matchAll(/(?:href|src)="([\w-]+\.\w+)"/g)].map((match) => match[1]);
+    expect(files).toEqual(expect.arrayContaining(['swagger-ui.js', 'swagger-ui.css', 'swagger-ui-initializer.js']));
+    for (const file of files) expect([file, (await get(file, 'br')).status]).toEqual([file, 200]);
+
+    for (const [file, type] of [['swagger-ui.js', 'text/javascript; charset=utf-8'], ['swagger-ui.css', 'text/css; charset=utf-8']]) {
+        const texts = [];
+        for (const encoding of ['gzip, deflate, br', 'gzip', 'identity', 'br;q=0']) {
+            const response = await get(file, encoding);
+            const sent = { 'gzip, deflate, br': 'br', gzip: 'gzip' }[encoding] || null;
+            expect([response.status, response.headers.get('content-encoding'), response.headers.get('content-type')]).toEqual([200, sent, type]);
+            expect([response.headers.get('vary'), response.headers.get('cache-control')]).toEqual(['Accept-Encoding', 'public, max-age=3600']);
+            texts.push(await response.text());
+            expect((await get(file, encoding, { 'if-none-match': response.headers.get('etag') })).status).toBe(304);
+        }
+        expect(new Set(texts).size).toBe(1);
+        expect(texts[0].length).toBeGreaterThan(100000);
+    }
+    expect((await request('/docs/swagger-ui.js.br')).status).toBe(404);
 });
 
 test('broken annotations name the file', () => {

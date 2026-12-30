@@ -99,3 +99,4 @@ function compress(options = {}) {
 }
 
 module.exports = compress;
+module.exports.chooseEncoding = chooseEncoding;
