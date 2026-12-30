@@ -11,6 +11,10 @@
 - Rooms with a number and with the same number as text are one room.
 - An error answer to a request without a body no longer closes the connection.
 
+### Fixed since 2.0.0-beta.4
+
+- `req.ip` recognizes an IPv4 address in every IPv6 spelling, such as `::ffff:c000:201`. Behind a proxy that writes addresses like this, `rateLimit()` counted all IPv4 visitors as one.
+
 ### Changed since 2.0.0-beta.3
 
 - Middleware with a path treats repeated slashes in the address as one, and `*` and `.` in a path also stand for line breaks.
