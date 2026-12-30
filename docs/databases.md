@@ -24,6 +24,20 @@ await rapidfyJs.transaction(async (client) => {
 });
 ```
 
+The callback gets the connection of the driver itself. With MySQL and MariaDB, `client.query()` returns `[rows, fields]`. For a list, use `client.query('... IN (?)', [[1, 2]])`: with `client.execute()` it finds nothing.
+
+MongoDB has [transactions of its own](https://www.mongodb.com/docs/drivers/node/current/crud/transactions/), which need a replica set:
+
+```javascript
+const { client } = rapidfyJs.db.getConnection('logs');
+await client.withSession((session) => session.withTransaction(async () => {
+  await client.db().collection('accounts').updateOne({ name: 'Ann' }, { $inc: { balance: -10 } }, { session });
+  await client.db().collection('accounts').updateOne({ name: 'Bob' }, { $inc: { balance: 10 } }, { session });
+}));
+```
+
+An `_id` of MongoDB is an object. Turn it into text for a login, a room or a job: `auth.login({ sub: String(user._id) })`, `auth.logoutAll(String(user._id))`, `socket.join(String(room._id))`. If `loadUser` returns a document without `id`, pass `user: (req) => String(req.user._id)` to `cache.route()` and `idempotency()`.
+
 `rapidfyJs.db.health()` tells you which connections answer.
 
 ---

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- With a Redis Cluster, `redisBroker()`, `redisSessions()` and `redisJobs()` keep the order of their messages, so `closeRoom()` no longer overtakes the message before it on other servers.
+- With a cluster client of the `redis` package, broadcasts between servers go on after a node of the cluster has failed. Before, servers that listened on this node got no messages until it came back, and other messages were lost.
+- An object as the name of a room, such as an `ObjectId` of MongoDB, is an error now. Before, each object was a room of its own, so messages did not arrive. Use `String(id)`.
+- The guides describe Redis Cluster and what to watch for with MongoDB and MySQL.
+
 ## 2.1.0
 
 - New rule `integer:32` accepts only numbers that fit an `INTEGER` column of a database, so that a larger one gets a 400 answer instead of failing in the query. `integer:16` and `integer:64` do the same for `SMALLINT` and `BIGINT`. `integer` alone works as before.
