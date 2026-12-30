@@ -117,9 +117,11 @@ const MAX_ERRORS = 100;
 
 const hasOwn = (object, key) => object !== null && typeof object === 'object' && Object.prototype.hasOwnProperty.call(object, key);
 
-function readPath(data, path) {
+const readPath = (data, path) => readKeys(data, path.split('.'));
+
+function readKeys(data, keys) {
     let current = data;
-    for (const key of path.split('.')) {
+    for (const key of keys) {
         if (!hasOwn(current, key)) return undefined;
         current = current[key];
     }
@@ -162,11 +164,26 @@ function expandPath(data, keys) {
             continue;
         }
         paths = paths.flatMap((path) => {
-            const list = path.length ? readPath(data, path.join('.')) : data;
+            const list = readKeys(data, path);
             return Array.isArray(list) ? list.map((_, i) => [...path, String(i)]) : [];
         });
     }
     return paths;
+}
+
+/** What a rule can know about the field it checks. The name is only put together when something asks for it. */
+class Context {
+    constructor(data, keys, req, isList) {
+        this.data = data;
+        this.keys = keys;
+        this.req = req;
+        this.isList = isList;
+        this.regex = undefined;
+    }
+
+    get field() {
+        return this.keys.join('.');
+    }
 }
 
 // ----------------------------------------------------
@@ -270,18 +287,34 @@ function runRules(req, sources, compiled, options = {}) {
     const errors = {};
     const validated = {};
     let errorCount = 0;
+    // Fields of the same list share its entries, so a long list is only walked through once.
+    const prepared = new Set();
+    const expanded = new Map();
+    const expand = (keys) => {
+        const path = keys.join('.');
+        if (!expanded.has(path)) {
+            const last = keys.lastIndexOf('*');
+            const rest = keys.slice(last + 1);
+            if (last === -1) expanded.set(path, [keys]);
+            else if (rest.length === 0) expanded.set(path, expandPath(data, keys));
+            else expanded.set(path, expand(keys.slice(0, last + 1)).map((parent) => [...parent, ...rest]));
+        }
+        return expanded.get(path);
+    };
 
     checks: for (const entry of compiled) {
         const inList = entry.keys.at(-1) === '*';
         entry.keys.forEach((key, i) => {
             if (key !== '*' || i === entry.keys.length - 1) return;
-            for (const parent of expandPath(data, entry.keys.slice(0, i + 1))) writeParents(validated, [...parent, ''], data);
+            const list = entry.keys.slice(0, i + 1);
+            if (prepared.has(list.join('.'))) return;
+            prepared.add(list.join('.'));
+            for (const parent of expand(list)) writeParents(validated, [...parent, ''], data);
         });
-        for (const keys of expandPath(data, entry.keys)) {
-            const field = keys.join('.');
-            let value = readPath(data, field);
+        for (const keys of expand(entry.keys)) {
+            let value = readKeys(data, keys);
             if (entry.isFile && value === undefined && req.files) {
-                value = readPath(req.files, field);
+                value = readKeys(req.files, keys);
                 if (entry.isList) value = coerce(value, 'array');
             }
             if (entry.coerceTo && text[keys[0]]) value = coerce(value, entry.coerceTo);
@@ -295,24 +328,25 @@ function runRules(req, sources, compiled, options = {}) {
             const isEmpty = value === null || (!present && typeof value === 'string' && entry.skipsEmptyText);
             let failure = null;
             if (!present && entry.required) {
-                failure = buildMessage(field, entry.field, { name: 'required' }, value, options);
+                failure = buildMessage(keys.join('.'), entry.field, { name: 'required' }, value, options);
             } else if (present || (value !== null && typeof value === 'object') || (isEmpty && inList)) {
                 // Empty strings count as "not filled in", but [] and {} still have to follow the rules.
-                const context = { data, field, req, isList: entry.isList };
+                const context = new Context(data, keys, req, entry.isList);
                 for (const rule of entry.rules) {
+                    context.regex = rule.regex;
                     if (rule.name === 'custom') {
                         // A custom function returns true, or a message explaining the problem.
                         const outcome = rule.check(value, context);
-                        if (outcome !== true) failure = typeof outcome === 'string' ? outcome : buildMessage(field, entry.field, rule, value, options);
-                    } else if (!rules[rule.name](value, rule.param, { ...context, regex: rule.regex })) {
-                        failure = buildMessage(field, entry.field, rule, value, options);
+                        if (outcome !== true) failure = typeof outcome === 'string' ? outcome : buildMessage(keys.join('.'), entry.field, rule, value, options);
+                    } else if (!rules[rule.name](value, rule.param, context)) {
+                        failure = buildMessage(keys.join('.'), entry.field, rule, value, options);
                     }
                     if (failure) break; // Report one problem per field at a time.
                 }
             }
 
             if (failure) {
-                errors[field] = [failure];
+                errors[keys.join('.')] = [failure];
                 errorCount++;
                 if (errorCount === MAX_ERRORS) break checks;
             } else if (value === undefined || (isEmpty && !inList)) writeParents(validated, keys, data);
@@ -321,7 +355,7 @@ function runRules(req, sources, compiled, options = {}) {
                 // whole object would let undeclared keys through.
                 const container = entry.hasChildren && typeof value === 'object' && value !== null;
                 if (!container) writePath(validated, keys, value, data);
-                else if (readPath(validated, field) === undefined) writePath(validated, keys, Array.isArray(value) ? [] : {}, data);
+                else if (readKeys(validated, keys) === undefined) writePath(validated, keys, Array.isArray(value) ? [] : {}, data);
             }
         }
     }

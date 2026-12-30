@@ -84,6 +84,18 @@ test('messages: defaults, custom text, labels and Thai', () => {
     expect(check(5, 'min:9').errors.x).toEqual(['X ต้องไม่น้อยกว่า 9']);
 });
 
+test('custom rules in nested lists get the full name of each field', () => {
+    const fields = [];
+    const note = (value, { field, data }) => {
+        fields.push(`${field}=${value}`);
+        return data.orders.length === 2;
+    };
+    const body = { orders: [{ code: 'a', items: [{ qty: 1 }, { qty: 2 }] }, { code: 'b', items: [{ qty: 3 }] }] };
+    const result = validate({ body }, 'body', { 'orders.*.code': [note], 'orders.*.items.*.qty': [note] });
+    expect(result.validated).toEqual(body);
+    expect(fields).toEqual(['orders.0.code=a', 'orders.1.code=b', 'orders.0.items.0.qty=1', 'orders.0.items.1.qty=2', 'orders.1.items.0.qty=3']);
+});
+
 test('custom rules, and mistakes in rules fail loudly', () => {
     rapidfyJs.addRule('even', (value) => value % 2 === 0, '{field} must be even.');
     expect(check(3, 'even').errors.x).toEqual(['X must be even.']);
