@@ -83,10 +83,15 @@ TypeScript reads the schema, so you do not write the types a second time:
 ```typescript
 app.post('/orders', {
   schema: {
-    body: { kind: 'required|in:gift,normal', 'items.*.quantity': 'required|integer' },
+    body: {
+      kind: 'required|in:gift,normal',
+      items: 'required|array',
+      'items.*.quantity': 'required|integer',
+      note: 'string',
+    },
   },
 }, (req, res) => {
-  req.valid.body; // { kind: 'gift' | 'normal'; items?: { quantity: number }[] }
+  req.valid.body; // { kind: 'gift' | 'normal'; items: { quantity: number }[]; note?: string }
 });
 ```
 
@@ -138,18 +143,24 @@ app.ws('/chat/:room', auth.requireLogin, (socket, req) => {
 
 ## Speed
 
-RapidfyJS answers small API requests about 3 to 5 times as fast as Express 5. Where most of the time goes into the data itself, the difference is small.
+RapidfyJS answers small API requests about 3 to 4 times as fast as Express 5. Where most of the time goes into the data itself, the difference is small.
 
 | Requests per second | RapidfyJS | Express 5.3 |
 | --- | ---: | ---: |
-| Short JSON answer | 41,984 | 11,558 |
-| 10 middleware functions | 35,216 | 7,635 |
-| JSON body with validation (Express with zod) | 17,580 | 6,593 |
-| Large JSON answer, 500 entries | 2,793 | 2,742 |
-| File of 10 KB | 13,381 | 5,561 |
-| JSON body with a list of 1,000 entries, validated (Express with zod) | 2,643 | 2,408 |
+| Short JSON answer | 42,892 | 11,278 |
+| 10 middleware functions | 32,768 | 7,199 |
+| JSON body with validation (Express with zod) | 27,408 | 7,403 |
+| File of 10 KB | 13,290 | 5,254 |
+| JSON body with a list of 1,000 entries, validated (Express with zod) | 2,827 | 1,786 |
+| Large JSON answer, 500 entries | 2,669 | 2,568 |
 
-Measured in December 2026 with 2.0 beta versions, the list of 1,000 entries with 2.0.1, and the file with 2.1.0, on one CPU core with Node.js 22, as the median of 4 rounds. Results vary by about 25% between rounds, and your application will differ.
+Measured in December 2026 with the code after version 2.1.1, on one CPU core with Node.js 22 and `NODE_ENV=production`: `wrk` with 64 connections, the median of 5 rounds. Rounds differ by 25% and more, and your application will differ too. The [benchmark folder](https://github.com/KimmyLps/rapidfy-js/blob/main/benchmark/README.md) has all results, and the scripts to repeat them.
+
+## What is inside
+
+RapidfyJS has four dependencies: `busboy` reads uploads, `ws` handles WebSockets, and `fast-xml-parser` and `yaml` read their formats. Tokens, signed cookies and passwords use `node:crypto`. The guide [What is inside](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/what-is-inside.md) lists what each part is built on, which attacks it stops by default, and what you have to turn on.
+
+You do not have to use all of it. Drizzle, Prisma, BullMQ, Socket.IO, zod and helmet work [next to RapidfyJS](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/other-libraries.md).
 
 ## Requirements
 
