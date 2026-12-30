@@ -1,6 +1,6 @@
 {
   "name": "rapidfy-js",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Fast Node.js web framework with routing, validation, file uploads, databases and automatic API documentation",
   "main": "index.js",
   "types": "index.d.ts",

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 - New rule `integer:32` accepts only numbers that fit an `INTEGER` column of a database, so that a larger one gets a 400 answer instead of failing in the query. `integer:16` and `integer:64` do the same for `SMALLINT` and `BIGINT`. `integer` alone works as before.
 - `app.docs()` shows the lock by itself for routes behind `auth.requireLogin` and `auth.requireRole()`. What a route says with `security` still counts first.
