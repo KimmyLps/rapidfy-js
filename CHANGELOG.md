@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.1
 
 - With a Redis Cluster, `redisBroker()`, `redisSessions()` and `redisJobs()` keep the order of their messages, so `closeRoom()` no longer overtakes the message before it on other servers.
 - With a cluster client of the `redis` package, broadcasts between servers go on after a node of the cluster has failed. Before, servers that listened on this node got no messages until it came back, and other messages were lost.
