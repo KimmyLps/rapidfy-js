@@ -20,7 +20,14 @@ function toObject(searchParams) {
     return result;
 }
 
-const plainAddress = (address) => (address && address.startsWith('::ffff:') && net.isIPv4(address.slice(7)) ? address.slice(7) : address);
+/** An IPv4 address can also be written as an IPv6 one, e.g. "::ffff:192.0.2.1" or "::ffff:c000:201". */
+function plainAddress(address) {
+    if (address && address.startsWith('::ffff:') && net.isIPv4(address.slice(7))) return address.slice(7); // How Node.js writes it.
+    if (!address || !/:ffff:/i.test(address) || !net.isIPv6(address) || address.includes('%')) return address;
+    const mapped = /^\[::ffff:([0-9a-f]+):([0-9a-f]+)\]$/.exec(new URL(`http://[${address}]`).hostname); // The shortest spelling.
+    if (!mapped) return address;
+    return mapped.slice(1).map((part) => parseInt(part, 16)).map((part) => `${part >> 8}.${part & 255}`).join('.');
+}
 
 /** Defines a getter that is computed once and can still be overwritten by middleware. */
 function lazy(prototype, name, compute) {
