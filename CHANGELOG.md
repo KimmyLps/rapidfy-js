@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.1
 
 - Validation is faster, above all for long lists: a request with 1,000 entries is answered about 3 times as fast as in 2.0.0. What the rules accept, return and report is the same.
 
