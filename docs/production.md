@@ -33,6 +33,28 @@ map $http_upgrade $connection_upgrade { default upgrade; '' ''; }
 
 Set `NODE_ENV=production`, and protect `/docs` with `guard` if the API is not public.
 
+## Redis Cluster
+
+Everything that takes a Redis client also takes one for a [Redis Cluster](https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/): `redisStore`, `redisSessions`, `redisCache`, `redisIdempotency`, `redisJobs` and `redisBroker`.
+
+```javascript
+const nodes = [{ host: '10.0.0.1', port: 6379 }, { host: '10.0.0.2', port: 6379 }, { host: '10.0.0.3', port: 6379 }];
+
+// The redis package
+const redis = require('redis').createCluster({ rootNodes: nodes.map(({ host, port }) => ({ url: `redis://${host}:${port}` })) });
+redis.on('error', (err) => console.error('Redis:', err.message));
+await redis.connect();
+```
+
+With ioredis:
+
+```javascript
+const { Cluster } = require('ioredis');
+const redis = new Cluster(nodes);
+```
+
+Give every node a replica. When a node fails, requests that need its keys can get status 503 for some seconds until the replica takes over, the same as when a single Redis does not answer. After that, everything goes on by itself.
+
 ---
 
 [All guides](README.md)

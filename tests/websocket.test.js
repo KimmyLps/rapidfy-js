@@ -2,6 +2,7 @@
 
 const http = require('http');
 const net = require('net');
+const { EventEmitter } = require('events');
 const { WebSocket, WebSocketServer } = require('ws');
 const rapidfyJs = require('..');
 const { isWebSocketRequest, replayWithoutUpgrade } = require('../src/websocket/upgrade');
@@ -479,12 +480,113 @@ describe('several processes', () => {
         const app = createRooms(createBus());
         expect(() => app.sockets.use(createBus())).toThrow('already called');
         expect(() => app.sockets.broadcast(undefined, 'a')).toThrow('name of a room');
+        // Rooms are found by their name. Two objects are never the same, even with the same id inside.
+        for (const use of ['in', 'count', 'closeRoom', 'broadcast']) expect(() => create().sockets[use]({ id: 1 }, 1)).toThrow('must be a text or a number');
         const plain = create();
         expect(() => plain.sockets.use({ publish() {} })).toThrow('needs a broker');
         await start(plain);
         expect(() => plain.sockets.use(createBus())).toThrow('too late');
         expect(() => rapidfyJs.redisBroker({})).toThrow('redis or ioredis');
         expect(() => rapidfyJs.redisBroker({ publish() {}, duplicate() {} }, { channel: '' })).toThrow('channel');
+    });
+});
+
+describe('redisBroker() with a cluster client of the redis package', () => {
+    const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+    /** Like createCluster(): a subscription is on one node, chosen by chance, and stays there when it fails. */
+    function createCluster(nodes, choices) {
+        const open = new Set();
+        const attempts = [];
+        const client = {
+            nodeClient() {},
+            masters: [],
+            async publish(channel, message) {
+                for (const { node, receive } of open) if (nodes[node]) receive(Buffer.from(message));
+            },
+            duplicate(options) {
+                expect(options).toEqual({ minimizeConnections: true });
+                const listener = Object.assign(new EventEmitter(), {
+                    node: choices.shift(),
+                    async connect() {},
+                    async subscribe(channel, receive) {
+                        attempts.push(listener.node);
+                        listener.receive = receive;
+                        open.add(listener);
+                        if (nodes[listener.node]) return;
+                        listener.emit('node-error', new Error(`${listener.node} is down`));
+                        await new Promise(() => {}); // It goes on trying the same node.
+                    },
+                    destroy: () => open.delete(listener),
+                });
+                return listener;
+            },
+        };
+        return { client, open, attempts, fail(node) {
+            nodes[node] = false;
+            for (const listener of [...open]) if (listener.node === node) for (let i = 0; i < 3; i++) listener.emit('node-error', new Error(`${node} is down`));
+        } };
+    }
+
+    test('listens on another node when the one it uses fails', async () => {
+        const { client, open, attempts, fail } = createCluster({ a: true, b: true, c: false }, ['a', 'c', 'a', 'b']);
+        const received = [];
+        const errors = [];
+        const stop = await rapidfyJs.redisBroker(client).subscribe((message) => received.push(String(message)), (err) => errors.push(err.message));
+        fail('a');
+        while (attempts.length < 4) await sleep(10);
+        await sleep(10);
+        await client.publish('rapidfy:sockets', 'hello');
+        expect(attempts).toEqual(['a', 'c', 'a', 'b']);
+        expect(received).toEqual(['hello']);
+        expect(errors).toEqual(['a is down']);
+        stop();
+        expect(open.size).toBe(0);
+    });
+
+    test('starts on another node when the first one is down, and gives up in the end', async () => {
+        const { client, open } = createCluster({ a: true, b: false }, ['b', 'a']);
+        const stop = await rapidfyJs.redisBroker(client).subscribe(() => {}, () => {});
+        expect([...open].map(({ node }) => node)).toEqual(['a']);
+        stop();
+        const lost = createCluster({ b: false }, Array(100).fill('b'));
+        await expect(rapidfyJs.redisBroker(lost.client, { timeout: 300 }).subscribe(() => {}, () => {})).rejects.toThrow('could not connect to Redis: b is down');
+        expect(lost.open.size).toBe(0);
+    });
+
+    test.each(['redis', 'ioredis'])('publishes through one node, and changes it when it fails (%s)', async (library) => {
+        const sent = [];
+        const createNode = (name, isUp) => ({ name, isReady: isUp, status: isUp ? 'ready' : 'reconnecting', publish: async () => { sent.push(name); } });
+        let nodes = [createNode('a', false), createNode('b', true), createNode('c', true)];
+        const client = { duplicate() {}, publish: async () => { sent.push('any'); } };
+        if (library === 'redis') Object.defineProperty(client, 'masters', { get: () => [{}, ...nodes.map((node) => ({ client: node }))] }).nodeClient = () => {};
+        else Object.assign(client, { call() {}, status: 'ready', isCluster: true, nodes: () => nodes });
+        const broker = rapidfyJs.redisBroker(client);
+        const publish = async () => { for (let i = 0; i < 20; i++) await broker.publish('hi'); return new Set(sent.splice(0)); };
+
+        const [first, ...others] = await publish();
+        expect(['b', 'c']).toContain(first);
+        expect(others).toEqual([]);
+        const second = first === 'b' ? 'c' : 'b';
+        Object.assign(nodes.find(({ name }) => name === first), { isReady: false, status: 'reconnecting' });
+        expect(await publish()).toEqual(new Set([second]));
+        nodes = [createNode('d', true)]; // The others have left the cluster.
+        expect(await publish()).toEqual(new Set(['d']));
+        nodes = []; // With minimizeConnections there may be no connection yet.
+        expect(await publish()).toEqual(new Set(['any']));
+    });
+
+    test('stops while it is looking for another node', async () => {
+        const { client, open, attempts, fail } = createCluster({ a: true, b: false }, ['a', ...Array(100).fill('b')]);
+        const stop = await rapidfyJs.redisBroker(client).subscribe(() => {}, () => {});
+        fail('a');
+        while (attempts.length < 2) await sleep(5);
+        stop();
+        await sleep(300);
+        const count = attempts.length;
+        await sleep(300);
+        expect(attempts).toHaveLength(count);
+        expect(open.size).toBe(0);
     });
 });
 

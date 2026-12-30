@@ -22,7 +22,7 @@ In the browser: `new WebSocket('wss://example.com/chat/1')`. Middleware runs bef
 | `socket.send(data)` | Text and buffers are sent as they are, everything else as JSON |
 | `socket.onMessage((data, { isBinary }) => ...)` | Text arrives as a string, bytes as a buffer |
 | `socket.onClose((code, reason) => ...)`, `socket.close(code, reason)` | Use codes from 4000 to 4999 for your own reasons |
-| `socket.join(room)`, `socket.leave(room)`, `socket.broadcast(room, data)` | Rooms; a closed connection leaves them by itself |
+| `socket.join(room)`, `socket.leave(room)`, `socket.broadcast(room, data)` | Rooms, named by a text or a number; a closed connection leaves them by itself |
 | `app.sockets.broadcast(room, data)`, `app.sockets.in(room)`, `app.sockets.size` | All open connections; `broadcast` returns the number of receivers |
 | `app.sockets.closeRoom(room, code, reason)` | Closes the connections of everyone in a room and returns how many |
 | `app.sockets.count(room)` | Number of connections in a room. Someone with two open tabs counts twice |
@@ -83,6 +83,7 @@ app.sockets.onCount((room, people) => {
 * `listen()` waits until Redis answers. If it does not within `timeout` (`5000` ms), the server reports an `error` and does not start.
 * Changes in other processes reach `count()` a moment later. A process that crashed is still counted for up to 20 seconds. While Redis is down, only the connections of the same process remain in the count.
 * If Redis fails later, broadcasts and `closeRoom()` still reach the clients of the same process, and the error is logged. What the other processes miss in that time is not sent again, so keep messages that must not get lost in a database.
+* With a [Redis Cluster](production.md#redis-cluster), listening moves to another node when a node fails.
 * Applications that share a Redis server need different names: `redisBroker(redis, { channel: 'shop' })`. The database number does not separate them.
 * Anyone who can publish on that Redis server can write to your clients, so do not leave it open to others.
 

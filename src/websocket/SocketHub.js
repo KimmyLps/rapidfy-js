@@ -23,7 +23,11 @@ function assertClosing(code, reason) {
 }
 
 /** Ids are numbers in a database and text in a path, but mean the same room. */
-const toRoom = (name) => (typeof name === 'number' ? String(name) : name);
+const toRoom = (name) => {
+    // Two objects with the same id, such as an ObjectId of MongoDB, would be two different rooms.
+    if (typeof name === 'object' && name !== null) throw new TypeError('The name of a room must be a text or a number');
+    return typeof name === 'number' ? String(name) : name;
+};
 
 const toBuffer = (data) => {
     if (Buffer.isBuffer(data)) return data;

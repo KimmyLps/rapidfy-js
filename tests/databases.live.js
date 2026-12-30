@@ -10,7 +10,7 @@ const { after, afterEach, before, describe, test } = require('node:test');
 const http = require('node:http');
 const { setTimeout: sleep } = require('node:timers/promises');
 const IORedis = require('ioredis');
-const { createClient } = require('redis');
+const { createClient, createCluster } = require('redis');
 const { WebSocket } = require('ws');
 const rapidfyJs = require('..');
 const { DatabaseManager } = require('../src/core/DatabaseManager');
@@ -128,6 +128,7 @@ describe('mongodb', () => {
 });
 
 const redisUrl = `redis://${host}:${process.env.REDIS_PORT || 6379}`;
+const clusterPorts = (process.env.REDIS_CLUSTER_PORTS || '7000,7001,7002').split(',').map(Number);
 const REDIS = {
     redis: async () => {
         const client = createClient({ url: redisUrl });
@@ -138,7 +139,31 @@ const REDIS = {
         const client = new IORedis(redisUrl);
         return { client, admin: (...command) => client.call(...command), close: () => client.quit() };
     },
+    'a redis cluster': async () => {
+        const client = createCluster({ rootNodes: clusterPorts.map((port) => ({ url: `redis://${host}:${port}` })) });
+        await client.connect();
+        return withNodes(client, () => client.close());
+    },
+    'an ioredis cluster': async () => {
+        const client = new IORedis.Cluster(clusterPorts.map((port) => ({ host, port })));
+        return withNodes(client, () => client.quit());
+    },
 };
+
+/** Runs admin commands on every node of the cluster, and puts the answers together as if they came from one server. */
+function withNodes(client, close) {
+    const nodes = clusterPorts.map((port) => new IORedis({ host, port }));
+    async function admin(...command) {
+        const results = await Promise.allSettled(nodes.map((node) => node.call(...command)));
+        const failed = results.find(({ reason }) => reason && !reason.message.startsWith('MOVED')); // Another node has the key.
+        if (failed) throw failed.reason;
+        const answers = results.filter(({ status }) => status === 'fulfilled').map(({ value }) => value);
+        if (command.includes('NUMSUB')) return [answers[0][0], answers.reduce((sum, [, count]) => sum + Number(count), 0)];
+        if (Array.isArray(answers[0])) return answers.flat();
+        return typeof answers[0] === 'number' ? answers.reduce((sum, value) => sum + value, 0) : answers[0];
+    }
+    return { client, admin, isCluster: true, close: () => Promise.all([close(), ...nodes.map((node) => node.quit())]) };
+}
 
 for (const [driver, open] of Object.entries(REDIS)) describe(`rate limit with ${driver}`, () => {
     let first;
@@ -618,7 +643,8 @@ for (const [driver, open] of Object.entries(REDIS)) describe(`jobs with ${driver
         const seen = [];
         const type = jobs.define('steady', (data) => { seen.push(data); });
         await jobs.start();
-        await redis[0].admin('CLIENT', 'KILL', 'ID', String(await own.admin('CLIENT', 'ID')));
+        if (own.isCluster) await own.admin('CLIENT', 'KILL', 'TYPE', 'normal', 'SKIPME', 'yes');
+        else await redis[0].admin('CLIENT', 'KILL', 'ID', String(await own.admin('CLIENT', 'ID')));
         await redis[0].admin('CLIENT', 'KILL', 'TYPE', 'pubsub');
         await until(() => type.add('after').then(() => true, () => false));
         await until(() => seen.length > 0);
