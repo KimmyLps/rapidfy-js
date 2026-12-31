@@ -1,0 +1,62 @@
+# {{name}}
+
+An API built with [RapidfyJS](https://github.com/KimmyLps/rapidfy-js), with login, PostgreSQL and tests.
+
+```bash
+npm install
+npm run dev   # http://localhost:3000, with the API documentation at /docs
+npm test
+```
+
+You need Node.js 20.12 or newer, and no database: `npm run dev` brings a small PostgreSQL that keeps its data in `.data`. To use another one, set `DATABASE_URL` in `.env`.
+
+Without `REDIS_URL`, logins are in the memory of the server, so you have to log in again after it restarts.
+
+## Where things are
+
+```
+src/
+  server.js        Starts and stops everything
+  app.js           Middleware, and one line for each module
+  config.js        Reads and checks the environment variables
+  database.js      Connects to PostgreSQL and runs new migrations
+  redis.js         Connects to Redis, if REDIS_URL is set
+  auth.js          Tokens and how long they last
+  rate-limit.js    Limits for all routes, and for logins
+  health.js        /health/live and /health/ready
+  modules/
+    accounts/      Register, log in, refresh, log out
+    notes/         An example with an owner for each entry
+migrations/        Changes to the tables, in order
+public/            Files for the browser
+scripts/           The database for development and tests
+tests/             Send real requests to the application
+```
+
+A module has two files: `*.routes.js` checks the request and answers it, `*.store.js` has the SQL.
+
+## Add a module
+
+1. Copy `src/modules/notes`, and change the rules, the routes and the SQL.
+2. Create its table in a new file, such as `migrations/002_orders.sql`. The server runs it at the next start.
+3. Add its routes to `src/app.js`.
+4. Copy `tests/notes.test.js`.
+
+## Go to production
+
+`.env.example` explains every setting. Set `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET` and, unless logins may end with every restart, `REDIS_URL`. Then run `npm ci --omit=dev` and `npm start`.
+
+Or start everything with Docker. It takes the secrets from `.env`:
+
+```bash
+docker compose up --build
+```
+
+- Put a proxy with HTTPS in front, such as nginx, and set `TRUST_PROXY=1`. [An example for nginx](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/production.md)
+- Never use the `.env` of your computer on a server: create new secrets there.
+- Back up the database. Nothing here does that for you.
+- `.github/workflows/ci.yml` tests every pull request with a real PostgreSQL.
+
+## Next
+
+[Roles](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/login.md) · [Background jobs](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/background-jobs.md) · [Metrics and traces](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/observability.md) · [Typed client for web pages](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/typed-client.md) · [All guides](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/README.md)

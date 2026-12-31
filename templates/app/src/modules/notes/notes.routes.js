@@ -1,0 +1,64 @@
+'use strict';
+
+const rapidfyJs = require('rapidfy-js');
+const notes = require('./notes.store');
+
+const params = { id: 'required|uuid' };
+const text = 'required|string|max:5000';
+
+/** Example module. Copy the folder for your own data, then delete this one. */
+function noteRoutes({ auth }) {
+    const router = rapidfyJs.Router({ prefix: '/notes', tags: ['Notes'] });
+    router.use(auth.requireLogin);
+
+    router.get('/', {
+        summary: 'List my notes',
+        schema: { query: { page: 'integer|between:1,10000', limit: 'integer|between:1,100' } },
+    }, async (req, res) => {
+        const { page = 1, limit = 20 } = req.valid.query;
+        const { rows, total } = await notes.list(req.user.sub, { page, limit });
+        res.json({ data: rows, page, limit, total });
+    });
+
+    router.post('/', {
+        summary: 'Add a note',
+        schema: { body: { text } },
+        responses: { 201: 'The new note' },
+    }, async (req, res) => {
+        res.status(201).json({ data: await notes.create(req.user.sub, req.valid.body) });
+    });
+
+    router.get('/:id', {
+        summary: 'Show a note',
+        schema: { params },
+        responses: { 404: 'No note of yours has this id' },
+    }, async (req, res) => {
+        res.json({ data: found(await notes.find(req.user.sub, req.valid.params.id)) });
+    });
+
+    router.patch('/:id', {
+        summary: 'Change a note',
+        schema: { params, body: { text } },
+        responses: { 404: 'No note of yours has this id' },
+    }, async (req, res) => {
+        res.json({ data: found(await notes.update(req.user.sub, req.valid.params.id, req.valid.body)) });
+    });
+
+    router.delete('/:id', {
+        summary: 'Delete a note',
+        schema: { params },
+        responses: { 204: 'Deleted', 404: 'No note of yours has this id' },
+    }, async (req, res) => {
+        found(await notes.remove(req.user.sub, req.valid.params.id));
+        res.sendStatus(204);
+    });
+
+    return router;
+}
+
+function found(note) {
+    if (!note) throw new rapidfyJs.HttpError(404, 'Note not found');
+    return note;
+}
+
+module.exports = { noteRoutes };

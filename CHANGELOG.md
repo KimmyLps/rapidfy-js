@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `npx rapidfy-js new` creates a project that is ready for production: modules, login with refresh tokens, PostgreSQL with migrations, checked settings, health checks, tests, Docker and CI. It runs without installing a database. For the small project of before, add `--minimal`.
+
 ## 2.2.0
 
 - An `async` rule is an error now. Before, one from `addRule()` accepted every value, whatever it answered, and an `async` function in the rules of a field refused every value. If you have one, move its check to the handler: [how to do that](docs/validation.md#checks-that-have-to-wait).

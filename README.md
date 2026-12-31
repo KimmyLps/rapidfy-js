@@ -11,7 +11,7 @@ A web framework for Node.js. Describe a route once, and RapidfyJS checks its req
 
 ## Quick start
 
-Create a project with an example API, and open http://localhost:3000/docs:
+Create a project, and open http://localhost:3000/docs:
 
 ```bash
 npx rapidfy-js new my-app
@@ -19,6 +19,24 @@ cd my-app
 npm install
 npm run dev
 ```
+
+The project is ready to build on: login, PostgreSQL with migrations, checked settings, health checks, tests, Docker and CI. You need no database to start, because `npm run dev` brings one. [What is in it](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md)
+
+```
+my-app/
+  src/
+    server.js        Starts and stops everything
+    app.js           Middleware, and one line for each module
+    config.js        Reads and checks the environment variables
+    modules/
+      accounts/      Register, log in, refresh, log out
+      notes/         An example to copy: routes, and the SQL behind them
+  migrations/        Changes to the tables
+  tests/             Send real requests to the application
+  Dockerfile, compose.yaml, .github/workflows/ci.yml
+```
+
+For a small project without a database, use `npx rapidfy-js new my-app --minimal`.
 
 Or add RapidfyJS to a project you have:
 

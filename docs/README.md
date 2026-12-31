@@ -4,6 +4,7 @@ New here? Begin with the [quick start](../README.md#quick-start). These guides d
 
 ## Build an API
 
+* [Project structure](project-structure.md): what `npx rapidfy-js new` creates, and how to extend it
 * [Routing](routing.md): paths, parameters, routers and groups
 * [Middleware](middleware.md): what is included, and rate limits across servers
 * [Validation](validation.md): rules, your own messages, and TypeScript types
