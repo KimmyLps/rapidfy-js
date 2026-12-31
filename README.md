@@ -174,6 +174,8 @@ app.ws('/chat/:room', auth.requireLogin, (socket, req) => {
 
 RapidfyJS answers small API requests about 3 to 4 times as fast as Express 5. Where most of the time goes into the data itself, the difference is small.
 
+![Requests per second of RapidfyJS and Express 5.3, with the numbers of the table below](https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/express-speed.png)
+
 | Requests per second | RapidfyJS | Express 5.3 |
 | --- | ---: | ---: |
 | Short JSON answer | 42,892 | 11,278 |
