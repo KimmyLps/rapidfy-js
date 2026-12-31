@@ -10,6 +10,7 @@ const database = require('../src/database');
 async function startApp(env = {}) {
     const config = readConfig({
         DATABASE_URL: process.env.DATABASE_URL,
+        DATABASE_PREPARE: process.env.DATABASE_PREPARE,
         JWT_SECRET: 'only-for-tests-only-for-tests-only-for-tests',
         LOG_LEVEL: 'silent',
         RATE_LIMIT: '100000',

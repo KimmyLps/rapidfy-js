@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `table('orders')` has the everyday queries for PostgreSQL, MySQL and MariaDB: `find`, `first`, `count`, `paginate`, `insert`, `insertMany`, `update`, `updateOne` and `delete`, with types for TypeScript.
+- `` sql`SELECT * FROM orders WHERE id = ${id}` `` runs any SQL and keeps the values apart from it, in the same way for all three databases. [How to use both](docs/databases.md)
+- With PostgreSQL, both use prepared statements, which makes small queries faster than with the driver alone. `prepare: false` in `connectDB()` turns them off.
+- `transaction()` passes `{ sql, table }` as a second argument, for queries that belong to the transaction.
+- New projects from `npx rapidfy-js new` use them.
+
 ## 2.3.0
 
 - `npx rapidfy-js new` creates a project that is ready for production: modules, login with refresh tokens, PostgreSQL with migrations, checked settings, health checks, tests, Docker and CI. It runs without installing a database. For the small project of before, add `--minimal`.

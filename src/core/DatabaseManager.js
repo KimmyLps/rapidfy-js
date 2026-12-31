@@ -2,6 +2,9 @@
 
 const context = require('../observability/context');
 const { traceQuery, traceClient, traceMongo } = require('../observability/database');
+const { createSql } = require('../database/sql');
+const { Statements } = require('../database/statements');
+const { Table } = require('../database/table');
 
 const TYPES = {
     mysql: 'mysql', mariadb: 'mysql',
@@ -47,6 +50,29 @@ function expandLists(sql, values) {
     return [text, [...expanded, ...values.slice(index)]];
 }
 
+/** Drivers describe results in different ways. @returns {{ rows: any[], count: number, insertId?: number }} */
+function readResult(type, result) {
+    if (type === 'postgresql') {
+        const last = Array.isArray(result) ? result.at(-1) : result; // Several statements in one query.
+        return { rows: last.rows, count: last.rowCount ?? 0 };
+    }
+    let [rows] = result;
+    if (Array.isArray(rows) && Array.isArray(rows[0])) [rows] = rows; // CALL: the rows of the procedure, and a summary.
+    return Array.isArray(rows) ? { rows, count: rows.length } : { rows: [], count: rows.affectedRows, insertId: rows.insertId };
+}
+
+/** Sends a query of sql or table() to a pool or a connection. @returns {Promise<any>} The result of the driver. */
+function send(conn, target, query, inTransaction) {
+    const { text, values } = query;
+    if (conn.type === 'postgresql') return conn.statements ? conn.statements.query(target, query, inTransaction) : target.query(text, values);
+    if (values.length > 0) return target.execute(text, values);
+    return target.execute(text, values).catch((err) => {
+        // MySQL cannot prepare every kind of statement, but it runs all of them.
+        if (err.code !== 'ER_UNSUPPORTED_PS') throw err;
+        return target.query(text);
+    });
+}
+
 class DatabaseManager {
     constructor(load = loadDriver) {
         this.connections = {};
@@ -58,7 +84,8 @@ class DatabaseManager {
      * Opens a connection and checks that the server answers.
      * @param {string} name - Connection name (e.g., 'default', 'reports').
      * @param {string} type - 'mysql', 'mariadb', 'postgres', 'postgresql' or 'mongodb'.
-     * @param {object} config - Driver options; for MongoDB { uri, options }.
+     * @param {object} config - Driver options; for MongoDB { uri, options }. For PostgreSQL also `prepare`:
+     *   false turns off the prepared statements of sql and table().
      * @returns {Promise<void>}
      */
     async connect(name, type, config) {
@@ -90,7 +117,8 @@ class DatabaseManager {
             return { type, client };
         }
 
-        const pool = type === 'mysql' ? driver.createPool(config) : new driver.Pool(config);
+        const { prepare = true, ...options } = config || {};
+        const pool = type === 'mysql' ? driver.createPool(options) : new driver.Pool(options);
         if (type === 'postgresql') {
             // Without a listener, a connection that drops while idle would end the process.
             pool.on('error', (err) => console.error('[RapidfyJS DB] Idle PostgreSQL connection failed:', err.message));
@@ -101,7 +129,7 @@ class DatabaseManager {
             await pool.end().catch(() => {});
             throw err;
         }
-        return { type, system: name === 'mariadb' ? name : type, pool };
+        return { type, system: name === 'mariadb' ? name : type, pool, statements: type === 'postgresql' && prepare ? new Statements() : null };
     }
 
     /**
@@ -149,7 +177,8 @@ class DatabaseManager {
     /**
      * Runs a callback inside a transaction (SQL databases only). Commits when it succeeds and
      * rolls back when it throws.
-     * @param {Function} callback - Async function that takes a client/connection object.
+     * @param {Function} callback - Async function that takes the connection of the driver, and { sql, table }
+     *   that use this connection.
      * @param {string} [name='default'] - Connection name.
      * @returns {Promise<any>} The result of the callback.
      */
@@ -167,10 +196,15 @@ class DatabaseManager {
     async _transaction(conn, callback) {
         const client = await (conn.type === 'mysql' ? conn.pool.getConnection() : conn.pool.connect());
         const restore = traceClient(conn, client);
+        const executor = this._clientExecutor(conn, client);
         let broken = false;
         try {
             await client.query('START TRANSACTION');
-            const result = await callback(client);
+            const result = await callback(client, {
+                sql: createSql(executor),
+                table: (table, options) => (table instanceof Table ? new Table(executor, table.name, table.options, table._texts) : new Table(executor, table, options)),
+            });
+            executor.isDone = true;
             await client.query('COMMIT');
             return result;
         } catch (error) {
@@ -181,12 +215,63 @@ class DatabaseManager {
             }
             throw error;
         } finally {
+            executor.isDone = true;
             restore();
             // A connection that could not roll back must not go back into the pool.
             if (!broken) client.release();
             else if (conn.type === 'mysql') client.destroy();
             else client.release(true);
         }
+    }
+
+    _sqlConnection(name) {
+        const conn = this.getConnection(name);
+        if (conn.type === 'mongodb') throw new Error(`[RapidfyJS DB] sql and table() need an SQL database, but '${name}' is mongodb. Use mongoDB().`);
+        return conn;
+    }
+
+    /** Runs the queries of sql and table() with any free connection. */
+    _poolExecutor(name) {
+        return {
+            isTransaction: false,
+            type: () => this._sqlConnection(name).type,
+            run: async (query) => {
+                const conn = this._sqlConnection(name);
+                const compiled = query.compile(conn.type);
+                return readResult(conn.type, await traceQuery(conn, compiled.text, () => send(conn, conn.pool, compiled, false)));
+            },
+            atomic: (callback) => {
+                const conn = this._sqlConnection(name);
+                return this.transaction((client) => callback(this._clientExecutor(conn, client)), name);
+            },
+        };
+    }
+
+    /** Runs them with the connection of a transaction. */
+    _clientExecutor(conn, client) {
+        const { type } = conn;
+        const executor = {
+            isTransaction: true,
+            isDone: false,
+            type: () => type,
+            run: async (query) => {
+                // The connection may already work for somebody else.
+                if (executor.isDone) throw new Error('[RapidfyJS DB] The transaction is over. Is an await missing in it?');
+                return readResult(type, await send(conn, client, query.compile(type), true));
+            },
+            atomic: (callback) => callback(executor),
+        };
+        return executor;
+    }
+
+    /** The sql`...` tag for a connection. It finds the connection when a query runs. */
+    sql(name = 'default') {
+        return createSql(this._poolExecutor(name));
+    }
+
+    /** Common queries for a table, without writing SQL. */
+    table(table, { connection = 'default', ...options } = {}) {
+        return new Table(this._poolExecutor(connection), table, options);
     }
 
     /**

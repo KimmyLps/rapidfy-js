@@ -1,43 +1,21 @@
 'use strict';
 
-const { pgQuery } = require('rapidfy-js');
+const { sql, table } = require('rapidfy-js');
 
-const COLUMNS = 'id, text, created_at AS "createdAt", updated_at AS "updatedAt"';
+const notes = table('notes', { camelCase: true, columns: ['id', 'text', 'createdAt', 'updatedAt'] });
 
 // Every query names the owner, so nobody can reach the notes of someone else.
 
-async function list(userId, { page, limit }) {
-    const [rows, [{ total }]] = await Promise.all([
-        pgQuery(
-            `SELECT ${COLUMNS} FROM notes WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT $2 OFFSET $3`,
-            [userId, limit, (page - 1) * limit],
-        ),
-        pgQuery('SELECT count(*)::int AS total FROM notes WHERE user_id = $1', [userId]),
-    ]);
-    return { rows, total };
-}
+/** Returns { rows, total, page, limit }. */
+const list = (userId, { page, limit }) => notes.paginate({ where: { userId }, orderBy: { createdAt: 'desc' }, page, limit });
 
-async function find(userId, id) {
-    const [note] = await pgQuery(`SELECT ${COLUMNS} FROM notes WHERE id = $1 AND user_id = $2`, [id, userId]);
-    return note;
-}
+const find = (userId, id) => notes.first({ id, userId });
 
-async function create(userId, { text }) {
-    const [note] = await pgQuery(`INSERT INTO notes (user_id, text) VALUES ($1, $2) RETURNING ${COLUMNS}`, [userId, text]);
-    return note;
-}
+const create = (userId, { text }) => notes.insert({ userId, text });
 
-async function update(userId, id, { text }) {
-    const [note] = await pgQuery(
-        `UPDATE notes SET text = $3, updated_at = now() WHERE id = $1 AND user_id = $2 RETURNING ${COLUMNS}`,
-        [id, userId, text],
-    );
-    return note;
-}
+const update = (userId, id, { text }) => notes.updateOne({ id, userId }, { text, updatedAt: sql`now()` });
 
-async function remove(userId, id) {
-    const [note] = await pgQuery('DELETE FROM notes WHERE id = $1 AND user_id = $2 RETURNING id', [id, userId]);
-    return note;
-}
+/** Returns how many were deleted: 1 or 0. */
+const remove = (userId, id) => notes.delete({ id, userId });
 
 module.exports = { list, find, create, update, remove };

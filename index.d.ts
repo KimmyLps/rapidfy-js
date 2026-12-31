@@ -872,7 +872,71 @@ declare namespace rapidfyJs {
     export function query<Row = any>(sql: string, values?: any[], name?: string): Promise<Row[]>;
     export function pgQuery<Row = any>(text: string, values?: any[], name?: string): Promise<Row[]>;
     export function mongoDB(dbName?: string, name?: string): any;
-    export function transaction<T>(callback: (client: any) => Promise<T>, name?: string): Promise<T>;
+    /** Commits when the callback finishes and rolls back when it throws. `client` is the connection of the driver. */
+    export function transaction<T>(callback: (client: any, tx: Transaction) => Promise<T>, name?: string): Promise<T>;
+    /** Queries inside of a transaction. */
+    export interface Transaction {
+        sql: Sql;
+        /** Takes a table created with table() too, and keeps its options. */
+        table<Row extends object = any>(table: Table<Row>): Table<Row>;
+        table<Row extends object = any>(name: string, options?: TableOptions<Row>): Table<Row>;
+    }
+
+    /** The rows, and how many the query found or changed. */
+    export type SqlResult<Row = any> = Row[] & { readonly count: number; readonly insertId?: number | string };
+    /** Runs when it is awaited. Inside another query it is a part of that one. */
+    export interface SqlQuery<Row = any> extends Promise<SqlResult<Row>> {}
+    /** The quoted name of a table or column, from sql.name(). */
+    export interface SqlName { readonly name: string }
+    export interface Sql {
+        /** Sends the values apart from the SQL, so they cannot change the query: sql`SELECT * FROM notes WHERE id = ${id}`. `IN (${list})` takes a list. */
+        <Row = any>(strings: TemplateStringsArray, ...values: unknown[]): SqlQuery<Row>;
+        /** For a table or column whose name is in a variable. */
+        name(name: string): SqlName;
+        /** Any SQL from a text. It is not protected, so never pass a text that comes from a client. */
+        raw<Row = any>(text: string): SqlQuery<Row>;
+        /** Puts parts or values together, with ', ' or your own text between them. */
+        join(parts: readonly unknown[], separator?: string): SqlQuery;
+    }
+    /** For PostgreSQL, MySQL and MariaDB. */
+    export const sql: Sql & {
+        /** For another connection than 'default'. */
+        on(connection: string): Sql;
+    };
+
+    export interface TableOptions<Row extends object = any> {
+        /** The column that identifies a row. Defaults to 'id'. */
+        key?: keyof Row & string;
+        /** The columns to return, e.g. without the password. Defaults to all. */
+        columns?: Array<keyof Row & string>;
+        /** Use createdAt in JavaScript for created_at in the database. */
+        camelCase?: boolean;
+    }
+    /** Columns with the value they must have: null finds empty ones, and a list any of its values. Or sql`...` for other comparisons. */
+    export type Where<Row extends object = any> = WhereValues<Row> | SqlQuery | ReadonlyArray<WhereValues<Row> | SqlQuery | undefined>;
+    export type WhereValues<Row extends object = any> = { [Column in keyof Row]?: Row[Column] | ReadonlyArray<Row[Column]> | SqlQuery | null };
+    /** Fields that are undefined are left out. */
+    export type RowValues<Row extends object = any> = { [Column in keyof Row]?: Row[Column] | SqlQuery | null };
+    export type OrderBy<Row extends object = any> = { [Column in keyof Row]?: 'asc' | 'desc' };
+    export interface Table<Row extends object = any> {
+        find(options?: { where?: Where<Row>; columns?: Array<keyof Row & string>; orderBy?: OrderBy<Row>; limit?: number; offset?: number }): Promise<Row[]>;
+        first(where: Where<Row>, options?: { columns?: Array<keyof Row & string>; orderBy?: OrderBy<Row> }): Promise<Row | undefined>;
+        count(where?: Where<Row>): Promise<number>;
+        /** One page of rows, and how many there are in all. Defaults to page 1 with 20 rows. */
+        paginate(options?: { where?: Where<Row>; columns?: Array<keyof Row & string>; orderBy?: OrderBy<Row>; page?: number; limit?: number }): Promise<{ rows: Row[]; total: number; page: number; limit: number }>;
+        /** Returns the new row. MySQL finds it by its AUTO_INCREMENT number, or by the key in `values`. */
+        insert(values: RowValues<Row>): Promise<Row>;
+        /** Adds all rows with one query, and returns how many. */
+        insertMany(rows: ReadonlyArray<RowValues<Row>>): Promise<number>;
+        /** Returns how many rows matched. */
+        update(where: Where<Row>, values: RowValues<Row>): Promise<number>;
+        /** Changes one row and returns it. */
+        updateOne(where: Where<Row>, values: RowValues<Row>): Promise<Row | undefined>;
+        /** Returns how many rows were deleted. */
+        delete(where: Where<Row>): Promise<number>;
+    }
+    /** The common queries for a table in PostgreSQL, MySQL or MariaDB. */
+    export function table<Row extends object = any>(name: string, options?: TableOptions<Row> & { /** Defaults to 'default'. */ connection?: string }): Table<Row>;
     export const db: {
         connect(name: string, type: DatabaseType, config: any): Promise<void>;
         disconnect(name: string): Promise<void>;

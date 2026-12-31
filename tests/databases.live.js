@@ -106,6 +106,155 @@ describe('postgres', () => {
     });
 });
 
+describe('prepared statements of postgres', () => {
+    let sql;
+    const prepared = async () => (await db.connections.default.pool.query("SELECT count(*)::int AS n FROM pg_prepared_statements WHERE name LIKE 'rapidfy%'")).rows[0].n;
+    before(async () => {
+        db = new DatabaseManager();
+        await connect('postgres');
+        await db.disconnectAll();
+        await db.connect('default', 'postgres', { ...SERVERS.postgres, max: 1 }); // One connection, so that its statements can be counted.
+        sql = db.sql();
+        await sql`DROP TABLE IF EXISTS plans`;
+        await sql`CREATE TABLE plans (id INT PRIMARY KEY, name TEXT)`;
+        await sql`INSERT INTO plans VALUES (1, 'a'), (2, 'b')`;
+    });
+    after(() => db.disconnectAll());
+
+    test('repeated queries are prepared once, and changing ones never', async () => {
+        const start = await prepared();
+        for (const id of [1, 2, 1]) await sql`SELECT name FROM plans WHERE id = ${id}`;
+        for (const page of [1, 2]) await db.table('plans').find({ where: { name: 'a' }, limit: 1, offset: page });
+        assert.equal(await prepared(), start + 2);
+        for (const list of [[1], [1, 2], [1, 2, 3]]) await sql`SELECT name FROM plans WHERE id IN (${list})`;
+        assert.equal(await prepared(), start + 2);
+    });
+
+    test('a changed table does not break them', async () => {
+        const read = () => sql`SELECT * FROM plans WHERE id = ${1}`;
+        const inTransaction = () => db.transaction((client, tx) => tx.table('plans').first({ id: 1 }));
+        await read();
+        await inTransaction();
+        await sql`ALTER TABLE plans ADD COLUMN size INT DEFAULT 5`;
+        assert.deepEqual(await inTransaction(), { id: 1, name: 'a', size: 5 });
+        assert.deepEqual([...await read()], [{ id: 1, name: 'a', size: 5 }]);
+        const add = (id) => db.table('plans').insert({ id });
+        await add(10);
+        await sql`ALTER TABLE plans DROP COLUMN size`;
+        assert.deepEqual(await add(11), { id: 11, name: null });
+        assert.equal(await db.table('plans').count(sql`id >= 10`), 2); // Nothing ran twice.
+    });
+
+    test('they turn off when the server does not know them any more', async () => {
+        const read = () => sql`SELECT name FROM plans WHERE id = ${2}`;
+        await read();
+        await sql`DISCARD ALL`; // What a pooler without support looks like.
+        assert.deepEqual([...await read()], [{ name: 'b' }]);
+        assert.equal(await prepared(), 0);
+    });
+});
+
+const PEOPLE = {
+    postgres: 'id SERIAL PRIMARY KEY, full_name TEXT UNIQUE, visits INT NOT NULL DEFAULT 0, details JSONB, seen_at TIMESTAMPTZ',
+    mysql: 'id INT PRIMARY KEY AUTO_INCREMENT, full_name VARCHAR(50) CHARACTER SET utf8mb4 UNIQUE, visits INT NOT NULL DEFAULT 0, details JSON, seen_at DATETIME',
+};
+PEOPLE.mariadb = PEOPLE.mysql;
+
+for (const type of Object.keys(PEOPLE)) describe(`sql and table() with ${type}`, () => {
+    let sql;
+    let people;
+    before(async () => {
+        await connect(type);
+        sql = db.sql();
+        people = db.table('people2', { camelCase: true });
+        await sql`DROP TABLE IF EXISTS people2`;
+        await db.connections.default.pool.query(`CREATE TABLE people2 (${PEOPLE[type]})`);
+        await people.insertMany([{ fullName: 'Ann' }, { fullName: 'สมชาย 🎉', visits: 2 }, { fullName: "O'Neil; --", visits: 5 }]);
+    });
+    after(() => db.disconnectAll());
+    const names = (rows) => rows.map((row) => row.fullName);
+
+    test('sql keeps values apart, takes lists and parts, and counts', async () => {
+        const evil = "x' OR '1'='1";
+        assert.deepEqual([...await sql`SELECT id FROM people2 WHERE full_name = ${evil}`], []);
+        const active = sql`visits > ${1}`;
+        const rows = await sql`SELECT ${sql.name('people2.id')} FROM people2 WHERE ${active} AND id IN (${[1, 2, 3]}) AND full_name <> 'a?$1' ORDER BY id LIMIT ${5}`;
+        assert.deepEqual([...rows], [{ id: 2 }, { id: 3 }]);
+        assert.equal(rows.count, 2);
+        assert.deepEqual([...await sql`SELECT id FROM people2 WHERE id IN (${[]})`], []);
+        assert.equal((await sql`UPDATE people2 SET visits = visits WHERE id = ${1}`).count, 1);
+    });
+
+    test('table() reads', async () => {
+        assert.deepEqual(names(await people.find({ where: [{ id: [1, 2, 3] }, sql`visits >= ${2}`], orderBy: { visits: 'desc' }, limit: 1 })), ["O'Neil; --"]);
+        assert.equal((await people.first({ fullName: 'สมชาย 🎉' })).visits, 2);
+        assert.equal(await people.first({ id: 99 }), undefined);
+        assert.equal(await people.count({ seenAt: null }), 3);
+        const page = await people.paginate({ page: 2, limit: 2, columns: ['fullName'] });
+        assert.deepEqual(page, { rows: [{ fullName: "O'Neil; --" }], total: 3, page: 2, limit: 2 });
+    });
+
+    test('table() writes and returns rows', async () => {
+        const row = await people.insert({ fullName: 'Bob', details: { a: [1] }, visits: undefined });
+        assert.deepEqual({ ...row, id: 0 }, { id: 0, fullName: 'Bob', visits: 0, details: { a: [1] }, seenAt: null });
+        const changed = await people.updateOne({ id: row.id }, { visits: sql`visits + ${3}`, fullName: 'Bobby' });
+        assert.deepEqual([changed.fullName, changed.visits], ['Bobby', 3]);
+        assert.equal(await people.updateOne({ id: 99 }, { visits: 1 }), undefined);
+        assert.equal((await people.updateOne({ id: row.id }, {})).visits, 3);
+        assert.equal(await people.update(sql`visits >= ${2}`, { seenAt: new Date() }), 3);
+        assert.equal(await people.update({ id: row.id }, { visits: 3 }), 1); // Counts rows that already had the value.
+        assert.equal(await people.delete({ id: [row.id, 99] }), 1);
+        await assert.rejects(people.insert({ fullName: 'Ann' }), (err) => ['23505', 'ER_DUP_ENTRY'].includes(err.code));
+    });
+
+    test('sql runs every kind of statement', async () => {
+        const [top] = await sql`WITH ranked AS (SELECT full_name, visits, RANK() OVER (ORDER BY visits DESC) AS place FROM people2)
+            SELECT a.full_name, b.place FROM people2 a JOIN ranked b ON a.full_name = b.full_name WHERE b.place = ${1}`;
+        assert.equal(Number(top.place), 1);
+        const union = await sql`SELECT id FROM people2 WHERE id = ${1} UNION ALL SELECT max(id) FROM people2 GROUP BY visits HAVING count(*) > ${100}`;
+        assert.deepEqual([...union], [{ id: 1 }]);
+        const upsert = type === 'postgres' ? sql`ON CONFLICT (full_name) DO UPDATE SET visits = ${0}` : sql`ON DUPLICATE KEY UPDATE visits = ${0}`;
+        await sql`INSERT INTO people2 (full_name) VALUES (${'Ann'}) ${upsert}`;
+        await sql`CREATE INDEX people2_visits ON people2 (visits)`;
+        await sql`ALTER TABLE people2 ADD COLUMN extra INT`;
+        assert.ok((await sql`EXPLAIN SELECT * FROM people2 WHERE id = ${1}`).length > 0);
+        if (type === 'postgres') {
+            await sql.raw('CREATE OR REPLACE FUNCTION twice(n INT) RETURNS INT LANGUAGE sql AS $$ SELECT n * 2 $$');
+            assert.equal((await sql`SELECT twice(${4}) AS n`)[0].n, 8);
+            assert.equal((await sql`SELECT id FROM people2 WHERE id = ANY(${[1, 2]})`).count, 2);
+            assert.deepEqual([...await sql.raw('SELECT 1 AS a; SELECT 2 AS a')], [{ a: 2 }]);
+            await sql`VACUUM people2`;
+            return;
+        }
+        const procedure = sql.name(`twice_${Date.now()}`);
+        await sql`CREATE PROCEDURE ${procedure}(n INT) SELECT n * 2 AS n`;
+        assert.deepEqual([...await sql`CALL ${procedure}(${4})`], [{ n: 8 }]);
+        assert.ok((await sql`SHOW TABLES`).length > 0);
+        await db.transaction(async (client, tx) => {
+            await tx.sql`SAVEPOINT here`; // MySQL cannot prepare this one.
+            await tx.sql`ROLLBACK TO SAVEPOINT here`;
+        });
+    });
+
+    test('a transaction rolls back what tx did, and does not work afterwards', async () => {
+        let late;
+        await assert.rejects(db.transaction(async (client, tx) => {
+            late = tx.table(people);
+            await late.updateOne({ id: 1 }, { visits: 100 });
+            assert.equal((await tx.sql`SELECT visits FROM people2 WHERE id = 1`)[0].visits, 100);
+            assert.equal((await late.paginate({ where: { visits: 100 } })).total, 1);
+            throw new Error('stop');
+        }), /stop/);
+        assert.equal((await people.first({ id: 1 })).visits, 0);
+        await assert.rejects(late.find(), /transaction is over/);
+    });
+
+    test('updates at the same moment do not get lost', async () => {
+        await Promise.all(Array.from({ length: 12 }, () => people.updateOne({ id: 1 }, { visits: sql`visits + 1` })));
+        assert.equal((await people.first({ id: 1 })).visits, 12);
+    });
+});
+
 describe('mongodb', () => {
     before(() => connect('mongodb'));
     after(() => db.disconnectAll());

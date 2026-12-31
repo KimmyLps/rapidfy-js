@@ -33,6 +33,7 @@ function readConfig(env) {
         logLevel: choice('LOG_LEVEL', 'info', ['debug', 'info', 'warn', 'error', 'silent']),
         databaseUrl: required('DATABASE_URL', 'It looks like postgres://user:password@host:5432/name. For development, "npm run dev" brings its own.'),
         databasePoolSize: number('DATABASE_POOL_SIZE', 10, 1),
+        databasePrepare: choice('DATABASE_PREPARE', 'true', ['true', 'false']) === 'true',
         redisUrl: env.REDIS_URL || null,
         jwtSecret: required('JWT_SECRET', 'Create one: node -p "crypto.randomBytes(32).toString(\'hex\')"'),
         trustProxy: number('TRUST_PROXY', 0),
