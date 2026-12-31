@@ -1,0 +1,22 @@
+{
+  "name": "{{name}}",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node scripts/with-database.js --watch src/server.js",
+    "test": "node scripts/with-database.js --test"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "rapidfy-js": "^{{version}}",
+    "redis": "^6.4.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@electric-sql/pglite-socket": "^0.3.5"
+  },
+  "engines": {
+    "node": ">=20.12"
+  }
+}

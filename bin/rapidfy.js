@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
+const { randomBytes } = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { version } = require('../package.json');
@@ -8,8 +9,11 @@ const { writeClient } = require('../src/client');
 
 const HELP = `RapidfyJS ${version}
 
-Create a project:
+Create a project with login, PostgreSQL, tests and Docker:
   npx rapidfy-js new <folder>
+
+Or a small one, without a database:
+  npx rapidfy-js new <folder> --minimal
 
 Write a typed client for web pages, from a running API or a saved document:
   npx rapidfy-js client http://localhost:3000/openapi.json public/api.js
@@ -26,20 +30,32 @@ function fail(message) {
 /** npm package names are lower case and allow few characters. */
 const toPackageName = (folder) => path.basename(folder).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[._-]+|-+$/g, '') || 'my-app';
 
-function createProject(folder) {
+function createProject(args) {
+    const unknown = args.find((arg) => arg.startsWith('-') && arg !== '--minimal');
+    if (unknown) return fail(`Unknown option '${unknown}'.\n\n${HELP}`);
+    const minimal = args.includes('--minimal');
+    const folder = args.find((arg) => !arg.startsWith('-'));
     if (!folder) return fail('Name the folder for the project, e.g. npx rapidfy-js new my-app');
     const target = path.resolve(folder);
     if (fs.existsSync(target) && (!fs.statSync(target).isDirectory() || fs.readdirSync(target).length > 0)) {
         return fail(`${target} already exists and is not empty. Choose another name.`);
     }
 
-    fs.cpSync(path.join(__dirname, '../templates/basic'), target, { recursive: true });
+    fs.cpSync(path.join(__dirname, '../templates', minimal ? 'basic' : 'app'), target, { recursive: true });
     // npm leaves .gitignore files out of packages, so the template carries it under another name.
     fs.renameSync(path.join(target, 'gitignore'), path.join(target, '.gitignore'));
     const name = toPackageName(target);
-    for (const file of ['package.json', 'index.js', 'public/index.html']) {
-        const location = path.join(target, file);
-        fs.writeFileSync(location, fs.readFileSync(location, 'utf8').replaceAll('{{name}}', name).replaceAll('{{version}}', version));
+    for (const entry of fs.readdirSync(target, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const location = path.join(entry.parentPath || entry.path, entry.name);
+        const content = fs.readFileSync(location, 'utf8');
+        const filled = content.replaceAll('{{name}}', name).replaceAll('{{version}}', version);
+        if (filled !== content) fs.writeFileSync(location, filled);
+    }
+    if (!minimal) {
+        const settings = fs.readFileSync(path.join(target, '.env.example'), 'utf8')
+            .replace(/^(JWT_SECRET|POSTGRES_PASSWORD)=$/gm, (line) => line + randomBytes(32).toString('hex'));
+        fs.writeFileSync(path.join(target, '.env'), settings, { mode: 0o600 });
     }
 
     console.log(`Created ${name}. Start it with:
@@ -73,9 +89,9 @@ async function createClient(source, file) {
     return undefined;
 }
 
-const [command, argument, output] = process.argv.slice(2);
-if (command === 'new') createProject(argument);
-else if (command === 'client') createClient(argument, output);
+const [command, ...args] = process.argv.slice(2);
+if (command === 'new') createProject(args);
+else if (command === 'client') createClient(...args);
 else if (command === '--version' || command === '-v') console.log(version);
 else if (!command || command === '--help' || command === '-h') console.log(HELP);
 else fail(`Unknown command '${command}'.\n\n${HELP}`);

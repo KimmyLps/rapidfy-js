@@ -27,6 +27,13 @@
   "jest": {
     "testMatch": [
       "**/tests/**/*.test.js"
+    ],
+    "modulePathIgnorePatterns": [
+      "<rootDir>/templates/"
+    ],
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "<rootDir>/templates/"
     ]
   },
   "repository": {

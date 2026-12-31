@@ -87,6 +87,19 @@ jobs:
       - name: Test against real databases 🧪
         run: npm run test:databases
 
+      # As it comes out of the package, because npm leaves some files out.
+      - name: Create a project and run its tests 🌱
+        run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          tar -xzf rapidfy-js-*.tgz
+          (cd package && npm install --omit=dev)
+          node package/bin/rapidfy.js new my-app
+          cd my-app
+          npm install "$(ls "$RUNNER_TEMP"/rapidfy-js-*.tgz)"
+          npm test
+          TEST_DATABASE_URL=postgres://postgres:secret@localhost:5432/rapidfy npm test
+
   # The only check that the merge rules of main require, so jobs can change without changing the rules.
   ci-passed:
     name: CI passed

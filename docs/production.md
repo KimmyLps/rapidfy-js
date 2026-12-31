@@ -1,5 +1,7 @@
 # Going to production
 
+A project from `npx rapidfy-js new` has all of this already, with Docker and health checks: [Project structure](project-structure.md).
+
 ```javascript
 const app = rapidfyJs({
   trustProxy: 1,                              // One proxy, such as nginx, in front of the app
