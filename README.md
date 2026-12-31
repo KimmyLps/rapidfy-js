@@ -185,6 +185,12 @@ RapidfyJS answers small API requests about 3 to 4 times as fast as Express 5. Wh
 
 Measured in December 2026 with version 2.2.0, on one CPU core with Node.js 22 and `NODE_ENV=production`: `wrk` with 64 connections, the median of 5 rounds. Rounds differ by 25% and more, and your application will differ too. The [benchmark folder](https://github.com/KimmyLps/rapidfy-js/blob/main/benchmark/README.md) has all results, and the scripts to repeat them.
 
+Database queries with `sql` and `table()` take about as long as with the driver alone. For one row, they are faster with PostgreSQL, where they use prepared statements, and about 3 microseconds slower with MySQL:
+
+![Time per query in microseconds, driver alone / sql / table(). PostgreSQL: 37.8 / 30.9 / 31.6 for one row, 465 / 473 / 470 for 1,000 rows. MySQL: 30.8 / 33.5 / 33.5 for one row, 191 / 202 / 190 for 1,000 rows](https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/query-speed.png)
+
+Measured in December 2026 with version 2.4.0, PostgreSQL 16 and MySQL 8.4 on the same computer as the application: 10 queries at a time, the median of 9 rounds. The [database guide](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/databases.md#speed) says more.
+
 ## What is inside
 
 RapidfyJS has four dependencies: `busboy` reads uploads, `ws` handles WebSockets, and `fast-xml-parser` and `yaml` read their formats. Tokens, signed cookies and passwords use `node:crypto`. The guide [What is inside](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/what-is-inside.md) lists what each part is built on, which attacks it stops by default, and what you have to turn on.

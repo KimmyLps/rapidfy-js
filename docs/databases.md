@@ -89,6 +89,8 @@ Results come at once, also large ones. To read millions of rows one after the ot
 
 With PostgreSQL, `sql` and `table()` find one row about 15% faster than the same query with the driver alone, because they use prepared statements: the server plans a query once, and only gets new values after that. With MySQL and MariaDB, where the driver prepares every query already, they add 1 to 4 microseconds to a query that takes about 30 on the same computer. For 1,000 rows, all of them take about as long as the driver.
 
+![Time per query in microseconds, driver alone / sql / table(). PostgreSQL: 37.8 / 30.9 / 31.6 for one row, 465 / 473 / 470 for 1,000 rows. MySQL: 30.8 / 33.5 / 33.5 for one row, 191 / 202 / 190 for 1,000 rows](images/query-speed.png)
+
 `camelCase` without `columns` has to rename every row, which adds about 0.1 microseconds per row; with `columns`, the database does it. [`benchmark/queries.js`](../benchmark/queries.js) repeats the measurement.
 
 About the prepared statements of PostgreSQL:
