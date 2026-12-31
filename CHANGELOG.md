@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.0
 
 - `npx rapidfy-js new` creates a project that is ready for production: modules, login with refresh tokens, PostgreSQL with migrations, checked settings, health checks, tests, Docker and CI. It runs without installing a database. For the small project of before, add `--minimal`.
 
