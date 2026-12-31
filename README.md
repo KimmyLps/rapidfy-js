@@ -1,13 +1,42 @@
-# RapidfyJS
+<p align="center">
+  <a href="https://github.com/KimmyLps/rapidfy-js">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/logo-dark.svg">
+      <img src="https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/logo-light.svg" alt="RapidfyJS" height="64">
+    </picture>
+  </a>
+</p>
 
-[![npm version](https://img.shields.io/npm/v/rapidfy-js)](https://www.npmjs.com/package/rapidfy-js)
-[![CI](https://github.com/KimmyLps/rapidfy-js/actions/workflows/ci-package.yml/badge.svg?branch=main&event=push)](https://github.com/KimmyLps/rapidfy-js/actions/workflows/ci-package.yml)
-[![Node.js 20 or newer](https://img.shields.io/node/v/rapidfy-js)](https://nodejs.org)
-[![MIT license](https://img.shields.io/npm/l/rapidfy-js)](https://github.com/KimmyLps/rapidfy-js/blob/main/LICENSE)
+<h3 align="center">A web framework for Node.js</h3>
 
-A web framework for Node.js. Describe a route once, and RapidfyJS checks its requests, documents it, and gives you the types.
+<p align="center">Describe a route once. RapidfyJS checks its requests, documents it, and gives you the types.</p>
 
-**[Guides](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/README.md)** · **[Changelog](https://github.com/KimmyLps/rapidfy-js/blob/main/CHANGELOG.md)** · **[Upgrade from 1.x](https://github.com/KimmyLps/rapidfy-js/blob/main/CHANGELOG.md#upgrading-from-1x)**
+<p align="center">
+  <a href="https://www.npmjs.com/package/rapidfy-js"><img src="https://img.shields.io/npm/v/rapidfy-js?labelColor=111a2e&color=2f4fe0" alt="npm version"></a>
+  <a href="https://github.com/KimmyLps/rapidfy-js/actions/workflows/ci-package.yml"><img src="https://img.shields.io/github/actions/workflow/status/KimmyLps/rapidfy-js/ci-package.yml?branch=main&event=push&label=CI&labelColor=111a2e" alt="CI"></a>
+  <a href="https://github.com/KimmyLps/rapidfy-js/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/KimmyLps/rapidfy-js/codeql.yml?branch=main&event=push&label=CodeQL&labelColor=111a2e" alt="CodeQL"></a>
+  <a href="https://github.com/KimmyLps/rapidfy-js/blob/main/index.d.ts"><img src="https://img.shields.io/npm/types/rapidfy-js?labelColor=111a2e&color=2f4fe0" alt="TypeScript types included"></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/node/v/rapidfy-js?labelColor=111a2e&color=2f4fe0" alt="Node.js 20 or newer"></a>
+  <a href="https://github.com/KimmyLps/rapidfy-js/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/rapidfy-js?labelColor=111a2e&color=2f4fe0" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="https://github.com/KimmyLps/rapidfy-js/blob/main/docs/README.md"><b>Guides</b></a> ·
+  <a href="https://github.com/KimmyLps/rapidfy-js/tree/main/examples"><b>Examples</b></a> ·
+  <a href="#speed"><b>Speed</b></a> ·
+  <a href="https://github.com/KimmyLps/rapidfy-js/blob/main/CHANGELOG.md"><b>Changelog</b></a> ·
+  <a href="https://github.com/KimmyLps/rapidfy-js/blob/main/CONTRIBUTING.md"><b>Contributing</b></a>
+</p>
+
+<br>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/one-route-dark.svg">
+    <img src="https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/one-route-light.svg" alt="One route with a schema gives you checked requests, a page of documentation, TypeScript types and a client for web pages">
+  </picture>
+</p>
 
 ## Quick start
 
@@ -174,7 +203,13 @@ app.ws('/chat/:room', auth.requireLogin, (socket, req) => {
 
 RapidfyJS answers small API requests about 3 to 4 times as fast as Express 5. Where most of the time goes into the data itself, the difference is small.
 
-![Requests per second of RapidfyJS and Express 5.3, with the numbers of the table below](https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/express-speed.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/express-speed-dark.svg">
+  <img src="https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/express-speed-light.svg" alt="Requests per second of RapidfyJS and Express 5.3, with the numbers of the table below">
+</picture>
+
+<details>
+<summary>The numbers as a table</summary>
 
 | Requests per second | RapidfyJS | Express 5.3 |
 | --- | ---: | ---: |
@@ -185,11 +220,16 @@ RapidfyJS answers small API requests about 3 to 4 times as fast as Express 5. Wh
 | JSON body with a list of 1,000 entries, validated (Express with zod) | 2,827 | 1,786 |
 | Large JSON answer, 500 entries | 2,669 | 2,568 |
 
+</details>
+
 Measured in December 2026 with version 2.2.0, on one CPU core with Node.js 22 and `NODE_ENV=production`: `wrk` with 64 connections, the median of 5 rounds. Rounds differ by 25% and more, and your application will differ too. The [benchmark folder](https://github.com/KimmyLps/rapidfy-js/blob/main/benchmark/README.md) has all results, and the scripts to repeat them.
 
 Database queries with `sql` and `table()` take about as long as with the driver alone. For one row, they are faster with PostgreSQL, where they use prepared statements, and about 3 microseconds slower with MySQL:
 
-![Time per query in microseconds, driver alone / sql / table(). PostgreSQL: 37.8 / 30.9 / 31.6 for one row, 465 / 473 / 470 for 1,000 rows. MySQL: 30.8 / 33.5 / 33.5 for one row, 191 / 202 / 190 for 1,000 rows](https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/query-speed.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/query-speed-dark.svg">
+  <img src="https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/query-speed-light.svg" alt="Time per query in microseconds, driver alone / sql / table(). PostgreSQL: 37.8 / 30.9 / 31.6 for one row, 465 / 473 / 470 for 1,000 rows. MySQL: 30.8 / 33.5 / 33.5 for one row, 191 / 202 / 190 for 1,000 rows">
+</picture>
 
 Measured in December 2026 with version 2.4.0, PostgreSQL 16 and MySQL 8.4 on the same computer as the application: 10 queries at a time, the median of 9 rounds. The [database guide](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/databases.md#speed) says more.
 
@@ -207,9 +247,12 @@ You do not have to use all of it. Drizzle, Prisma, BullMQ, Socket.IO, zod and he
 
 Versions 1.x no longer get fixes, and several of their security problems are only fixed in 2.0. The changelog lists [what to check when you upgrade](https://github.com/KimmyLps/rapidfy-js/blob/main/CHANGELOG.md#upgrading-from-1x).
 
-## Help and contributing
+## Community
 
-Questions, bug reports and ideas are welcome as [issues](https://github.com/KimmyLps/rapidfy-js/issues). The [contributing guide](https://github.com/KimmyLps/rapidfy-js/blob/main/CONTRIBUTING.md) explains the setup and the tests. Report security problems privately, as the [security policy](https://github.com/KimmyLps/rapidfy-js/blob/main/SECURITY.md) describes.
+* **Questions, bugs and ideas:** open an [issue](https://github.com/KimmyLps/rapidfy-js/issues/new/choose).
+* **Your first change:** the [contributing guide](https://github.com/KimmyLps/rapidfy-js/blob/main/CONTRIBUTING.md) explains the setup and the tests. Everyone follows the [code of conduct](https://github.com/KimmyLps/rapidfy-js/blob/main/CODE_OF_CONDUCT.md).
+* **Security problems:** report them privately, as the [security policy](https://github.com/KimmyLps/rapidfy-js/blob/main/SECURITY.md) describes.
+* **New versions:** the [releases](https://github.com/KimmyLps/rapidfy-js/releases) and the [changelog](https://github.com/KimmyLps/rapidfy-js/blob/main/CHANGELOG.md) say what changed. To hear about them, choose Watch, Custom, Releases on GitHub.
 
 ## License
 
