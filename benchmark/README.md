@@ -42,3 +42,7 @@ node run.js --rounds 2 --seconds 2 json validate  # A part of it
 ```
 
 The code of the servers is in [`rapidfy.js`](rapidfy.js) and [`express.js`](express.js). To measure another version, set `RAPIDFY` to its folder.
+
+## Queries
+
+`queries.js` compares `sql` and `table()` with calling the database driver directly. It needs a running PostgreSQL or MySQL, and its first lines say how to start it.

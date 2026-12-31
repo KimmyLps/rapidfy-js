@@ -33,7 +33,7 @@ scripts/           The database for development and tests
 tests/             Send real requests to the application
 ```
 
-A module has two files: `*.routes.js` checks the request and answers it, `*.store.js` has the SQL.
+A module has two files: `*.routes.js` checks the request and answers it, `*.store.js` has the [queries](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/databases.md).
 
 ## Add a module
 

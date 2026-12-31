@@ -113,6 +113,17 @@ app.post('/orders', {
 });
 ```
 
+### Queries without the repetition
+
+```javascript
+const { table, sql } = rapidfyJs; // PostgreSQL, MySQL and MariaDB
+const orders = table('orders');
+
+await orders.insert({ customer: 'Ann', price: 90 });
+await orders.paginate({ where: { status: 'open' }, orderBy: { created_at: 'desc' }, page: 2 });
+await sql`SELECT customer, sum(price) FROM orders WHERE price > ${min} GROUP BY customer`; // Any SQL, with safe values
+```
+
 ### Login and roles
 
 ```javascript

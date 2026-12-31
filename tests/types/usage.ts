@@ -143,3 +143,27 @@ rapidfyJs.idempotency({ store: rapidfyJs.redisIdempotency(new IORedis.Redis()) }
 rapidfyJs({ timeout: 30_000 });
 // @ts-expect-error A store needs all methods.
 rapidfyJs.idempotency({ store: { start: () => null } });
+
+// ------------------------------------------------------------ sql and table()
+interface Note { id: string; userId: string; text: string; createdAt: Date }
+async function queries(id: string) {
+    const notes = rapidfyJs.table<Note>('notes', { camelCase: true, columns: ['id', 'text'] });
+    const found: Note | undefined = await notes.first({ id, userId: ['a', 'b'] });
+    const { rows, total }: { rows: Note[]; total: number } = await notes.paginate({ where: [{ id }, rapidfyJs.sql`text <> ''`], orderBy: { createdAt: 'desc' } });
+    await notes.update({ id }, { text: rapidfyJs.sql`upper(text)` });
+    const result = await rapidfyJs.sql<{ total: number }>`SELECT count(*) AS total FROM ${rapidfyJs.sql.name('notes')}`;
+    const count: number = result[0].total + result.count;
+    await rapidfyJs.transaction(async (client, tx) => {
+        const inserted: Note = await tx.table(notes).insert({ text: 'a' });
+        await tx.sql`SELECT ${inserted.id}`;
+    });
+    // @ts-expect-error A column that does not exist
+    await notes.first({ title: 'a' });
+    // @ts-expect-error The wrong type
+    await notes.insert({ text: 1 });
+    // @ts-expect-error A direction that does not exist
+    await notes.find({ orderBy: { text: 'up' } });
+    const untyped = await rapidfyJs.table('anything').first({ a: 1 });
+    return [found, rows, total, count, untyped.b];
+}
+void queries;

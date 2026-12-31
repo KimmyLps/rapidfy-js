@@ -72,6 +72,8 @@ module.exports = Object.assign(createApplication, {
     disconnectDB: (name) => (name === undefined ? dbManager.disconnectAll() : dbManager.disconnect(name)),
     query: (sql, values, name) => dbManager.query(sql, values, name), // For MySQL/MariaDB
     pgQuery: (text, values, name) => dbManager.pgQuery(text, values, name), // For PostgreSQL
+    sql: Object.assign(dbManager.sql(), { on: (name) => dbManager.sql(name) }),
+    table: (name, options) => dbManager.table(name, options),
     mongoDB: (dbName, name) => dbManager.getMongoDb(dbName, name),
     transaction: (callback, name) => dbManager.transaction(callback, name),
 });

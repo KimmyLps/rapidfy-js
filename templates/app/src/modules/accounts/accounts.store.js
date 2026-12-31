@@ -1,28 +1,22 @@
 'use strict';
 
-const { pgQuery } = require('rapidfy-js');
+const { sql, table } = require('rapidfy-js');
 
-const COLUMNS = 'id, name, email, created_at AS "createdAt"';
+const columns = ['id', 'name', 'email', 'createdAt'];
+const users = table('users', { camelCase: true, columns });
 
 /** Returns nothing if the email is taken. */
 async function create({ name, email, passwordHash }) {
-    const [user] = await pgQuery(
-        `INSERT INTO users (name, email, password_hash) VALUES ($1, lower($2), $3)
-        ON CONFLICT (email) DO NOTHING RETURNING ${COLUMNS}`,
-        [name, email, passwordHash],
-    );
+    const [user] = await sql`
+        INSERT INTO users (name, email, password_hash) VALUES (${name}, ${email.toLowerCase()}, ${passwordHash})
+        ON CONFLICT (email) DO NOTHING
+        RETURNING id, name, email, created_at AS "createdAt"`;
     return user;
 }
 
 /** The only function that returns the password hash, for the login. */
-async function findByEmail(email) {
-    const [user] = await pgQuery(`SELECT ${COLUMNS}, password_hash AS "passwordHash" FROM users WHERE email = lower($1)`, [email]);
-    return user;
-}
+const findByEmail = (email) => users.first({ email: email.toLowerCase() }, { columns: [...columns, 'passwordHash'] });
 
-async function findById(id) {
-    const [user] = await pgQuery(`SELECT ${COLUMNS} FROM users WHERE id = $1`, [id]);
-    return user;
-}
+const findById = (id) => users.first({ id });
 
 module.exports = { create, findByEmail, findById };

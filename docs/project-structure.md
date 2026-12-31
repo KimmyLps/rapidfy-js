@@ -34,7 +34,7 @@ my-app/
 
 ## Add a module
 
-A module is a folder with two files. `*.routes.js` checks the request and answers it, and `*.store.js` has the SQL. To add orders:
+A module is a folder with two files. `*.routes.js` checks the request and answers it, and `*.store.js` has the [queries](databases.md). To add orders:
 
 1. Copy `src/modules/notes` to `src/modules/orders`, and change the rules, the routes and the SQL.
 2. Create the table in a new file, `migrations/002_orders.sql`. The server runs it at the next start.
