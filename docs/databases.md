@@ -87,7 +87,16 @@ Results come at once, also large ones. To read millions of rows one after the ot
 
 ## Speed
 
-Both send your query through the pool of the driver, with the same kind of statement. Their own work takes 1 to 5 microseconds for each query, while the fastest query over a local connection takes about 40. For 1,000 rows, the time is the same as with the driver alone. `camelCase` without `columns` has to rename every row, which adds about 0.1 microseconds per row; with `columns`, the database does it. [`benchmark/queries.js`](../benchmark/queries.js) repeats the measurement.
+With PostgreSQL, `sql` and `table()` find one row about 15% faster than the same query with the driver alone, because they use prepared statements: the server plans a query once, and only gets new values after that. With MySQL and MariaDB, where the driver prepares every query already, they add 1 to 4 microseconds to a query that takes about 30 on the same computer. For 1,000 rows, all of them take about as long as the driver.
+
+`camelCase` without `columns` has to rename every row, which adds about 0.1 microseconds per row; with `columns`, the database does it. [`benchmark/queries.js`](../benchmark/queries.js) repeats the measurement.
+
+About the prepared statements of PostgreSQL:
+
+* When a table changes while the application runs, they are prepared again by themselves.
+* PgBouncer supports them from version 1.21. With an older one in transaction mode, RapidfyJS notices it, prints a warning and goes on without them.
+* `connectDB('default', 'postgres', { prepare: false, ... })` turns them off. Try it if a query is slow only for some values: PostgreSQL may use one plan for all values.
+* Queries with a list in `IN`, `sql.join()` or `sql.raw()` are not prepared, because their text changes. `= ANY(${list})` keeps the text the same.
 
 ## Queries in the form of the driver
 

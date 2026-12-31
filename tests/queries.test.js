@@ -6,7 +6,8 @@ const rapidfyJs = require('..');
 /** Remembers the queries, and answers each with the next of `answers`. */
 async function connect(type, answers = []) {
     const log = [];
-    const run = async (text, values) => {
+    const run = async (query, list) => {
+        const { text, values } = typeof query === 'object' ? query : { text: query, values: list };
         if (text !== 'SELECT 1') log.push([text, values]);
         const answer = answers.shift() || [];
         return type === 'mysql' ? [answer, []] : { rows: answer, rowCount: answer.length };
@@ -88,8 +89,8 @@ describe('table()', () => {
         await notes.find({ where: { a: 5, 'b",': 6 }, orderBy: { a: 'asc' } });
         await notes.first({ a: null });
         expect(log).toEqual([
-            ['SELECT * FROM "notes" WHERE "a" = $1 AND "b" = $2 LIMIT 5', [1, 2]],
-            ['SELECT * FROM "notes" WHERE "a" = $1 AND "b" = $2 LIMIT 6', [3, 4]],
+            ['SELECT * FROM "notes" WHERE "a" = $1 AND "b" = $2 LIMIT $3', [1, 2, 5]],
+            ['SELECT * FROM "notes" WHERE "a" = $1 AND "b" = $2 LIMIT $3', [3, 4, 6]],
             ['SELECT * FROM "notes" WHERE "a" = $1 AND "b""," = $2 ORDER BY "a" ASC', [5, 6]],
             ['SELECT * FROM "notes" WHERE "a" IS NULL LIMIT 1', []],
         ]);

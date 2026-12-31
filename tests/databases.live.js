@@ -106,6 +106,54 @@ describe('postgres', () => {
     });
 });
 
+describe('prepared statements of postgres', () => {
+    let sql;
+    const prepared = async () => (await db.connections.default.pool.query("SELECT count(*)::int AS n FROM pg_prepared_statements WHERE name LIKE 'rapidfy%'")).rows[0].n;
+    before(async () => {
+        db = new DatabaseManager();
+        await connect('postgres');
+        await db.disconnectAll();
+        await db.connect('default', 'postgres', { ...SERVERS.postgres, max: 1 }); // One connection, so that its statements can be counted.
+        sql = db.sql();
+        await sql`DROP TABLE IF EXISTS plans`;
+        await sql`CREATE TABLE plans (id INT PRIMARY KEY, name TEXT)`;
+        await sql`INSERT INTO plans VALUES (1, 'a'), (2, 'b')`;
+    });
+    after(() => db.disconnectAll());
+
+    test('repeated queries are prepared once, and changing ones never', async () => {
+        const start = await prepared();
+        for (const id of [1, 2, 1]) await sql`SELECT name FROM plans WHERE id = ${id}`;
+        for (const page of [1, 2]) await db.table('plans').find({ where: { name: 'a' }, limit: 1, offset: page });
+        assert.equal(await prepared(), start + 2);
+        for (const list of [[1], [1, 2], [1, 2, 3]]) await sql`SELECT name FROM plans WHERE id IN (${list})`;
+        assert.equal(await prepared(), start + 2);
+    });
+
+    test('a changed table does not break them', async () => {
+        const read = () => sql`SELECT * FROM plans WHERE id = ${1}`;
+        const inTransaction = () => db.transaction((client, tx) => tx.table('plans').first({ id: 1 }));
+        await read();
+        await inTransaction();
+        await sql`ALTER TABLE plans ADD COLUMN size INT DEFAULT 5`;
+        assert.deepEqual(await inTransaction(), { id: 1, name: 'a', size: 5 });
+        assert.deepEqual([...await read()], [{ id: 1, name: 'a', size: 5 }]);
+        const add = (id) => db.table('plans').insert({ id });
+        await add(10);
+        await sql`ALTER TABLE plans DROP COLUMN size`;
+        assert.deepEqual(await add(11), { id: 11, name: null });
+        assert.equal(await db.table('plans').count(sql`id >= 10`), 2); // Nothing ran twice.
+    });
+
+    test('they turn off when the server does not know them any more', async () => {
+        const read = () => sql`SELECT name FROM plans WHERE id = ${2}`;
+        await read();
+        await sql`DISCARD ALL`; // What a pooler without support looks like.
+        assert.deepEqual([...await read()], [{ name: 'b' }]);
+        assert.equal(await prepared(), 0);
+    });
+});
+
 const PEOPLE = {
     postgres: 'id SERIAL PRIMARY KEY, full_name TEXT UNIQUE, visits INT NOT NULL DEFAULT 0, details JSONB, seen_at TIMESTAMPTZ',
     mysql: 'id INT PRIMARY KEY AUTO_INCREMENT, full_name VARCHAR(50) CHARACTER SET utf8mb4 UNIQUE, visits INT NOT NULL DEFAULT 0, details JSON, seen_at DATETIME',

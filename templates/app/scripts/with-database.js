@@ -32,9 +32,12 @@ async function main() {
     const isTest = args.includes('--test');
 
     const url = isTest ? process.env.TEST_DATABASE_URL : process.env.DATABASE_URL;
+    const usesPGlite = !url;
     const database = url ? { url, stop() {} } : await startDatabase(isTest ? undefined : '.data');
 
-    const child = spawn(process.execPath, args, { stdio: 'inherit', env: { ...process.env, DATABASE_URL: database.url } });
+    const env = { ...process.env, DATABASE_URL: database.url };
+    if (usesPGlite) env.DATABASE_PREPARE = 'false'; // Its connections share one session, and so the names of statements.
+    const child = spawn(process.execPath, args, { stdio: 'inherit', env });
     // The database stops last. Ctrl+C reaches the child by itself.
     process.on('SIGINT', () => {});
     process.on('SIGTERM', () => child.kill('SIGTERM'));

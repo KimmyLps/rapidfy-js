@@ -51,12 +51,15 @@ class Query {
         this.executor = executor;
     }
 
-    /** @returns {{ text: string, values: any[] }} The query in the form that the driver takes. */
+    /**
+     * @returns {{ text: string, values: any[], isFixed: boolean }} The query in the form that the driver takes.
+     *   `isFixed` tells whether the same text will probably come again.
+     */
     compile(type) {
-        if (!this.values.some(isPart)) return { text: plainText(type, this.strings), values: this.values };
-        const state = { type, text: '', values: [] };
+        if (!this.values.some(isPart)) return { text: plainText(type, this.strings), values: this.values, isFixed: true };
+        const state = { type, text: '', values: [], isFixed: true };
         this._write(state);
-        return { text: state.text, values: state.values };
+        return { text: state.text, values: state.values, isFixed: state.isFixed };
     }
 
     _write(state) {
@@ -68,12 +71,14 @@ class Query {
             state.text += string;
             if (i >= this.values.length) return;
             const value = this.values[i];
+            if (value instanceof Raw || value instanceof Joined) state.isFixed = false;
             const list = Array.isArray(value) && /^\s*\)/.test(this.strings[i + 1]) && /\b(NOT\s+)?IN\s*\(\s*$/i.exec(state.text);
             if (value instanceof Query) value._write(state);
             else if (value instanceof Name) state.text += value.quote(state.type);
             else if (value instanceof Raw) state.text += value.text;
             else if (!list) add(value);
             else if (value.length > 0) {
+                state.isFixed = false; // The length of the list changes the text.
                 value.forEach((item, position) => {
                     if (item === undefined) throw new TypeError('A value in the list of IN is undefined');
                     if (position > 0) state.text += ', ';
@@ -108,6 +113,9 @@ class Query {
     }
 }
 
+/** Parts whose number can change each time. */
+class Joined extends Query {}
+
 /** Creates the `sql` tag for one connection or transaction. */
 function createSql(executor) {
     const sql = (strings, ...values) => {
@@ -122,9 +130,9 @@ function createSql(executor) {
     sql.raw = (text) => new Query(['', ''], [new Raw(text)], executor);
     sql.join = (parts, separator = ', ') => {
         if (!Array.isArray(parts) || parts.length === 0) throw new TypeError('sql.join() needs a list that is not empty');
-        return new Query(['', ...Array(parts.length - 1).fill(separator), ''], parts, executor);
+        return new Joined(['', ...Array(parts.length - 1).fill(separator), ''], parts, executor);
     };
     return sql;
 }
 
-module.exports = { Query, Name, createSql };
+module.exports = { Query, Joined, Name, createSql };

@@ -11,6 +11,7 @@ async function connect(config) {
     await rapidfyJs.connectDB('default', 'postgres', {
         connectionString: config.databaseUrl,
         max: config.databasePoolSize,
+        prepare: config.databasePrepare,
         connectionTimeoutMillis: 5000,
     });
     await migrate();

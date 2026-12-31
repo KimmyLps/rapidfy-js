@@ -3,6 +3,7 @@
 const context = require('../observability/context');
 const { traceQuery, traceClient, traceMongo } = require('../observability/database');
 const { createSql } = require('../database/sql');
+const { Statements } = require('../database/statements');
 const { Table } = require('../database/table');
 
 const TYPES = {
@@ -61,8 +62,9 @@ function readResult(type, result) {
 }
 
 /** Sends a query of sql or table() to a pool or a connection. @returns {Promise<any>} The result of the driver. */
-function send(type, target, text, values) {
-    if (type === 'postgresql') return target.query(text, values);
+function send(conn, target, query, inTransaction) {
+    const { text, values } = query;
+    if (conn.type === 'postgresql') return conn.statements ? conn.statements.query(target, query, inTransaction) : target.query(text, values);
     if (values.length > 0) return target.execute(text, values);
     return target.execute(text, values).catch((err) => {
         // MySQL cannot prepare every kind of statement, but it runs all of them.
@@ -82,7 +84,8 @@ class DatabaseManager {
      * Opens a connection and checks that the server answers.
      * @param {string} name - Connection name (e.g., 'default', 'reports').
      * @param {string} type - 'mysql', 'mariadb', 'postgres', 'postgresql' or 'mongodb'.
-     * @param {object} config - Driver options; for MongoDB { uri, options }.
+     * @param {object} config - Driver options; for MongoDB { uri, options }. For PostgreSQL also `prepare`:
+     *   false turns off the prepared statements of sql and table().
      * @returns {Promise<void>}
      */
     async connect(name, type, config) {
@@ -114,7 +117,8 @@ class DatabaseManager {
             return { type, client };
         }
 
-        const pool = type === 'mysql' ? driver.createPool(config) : new driver.Pool(config);
+        const { prepare = true, ...options } = config || {};
+        const pool = type === 'mysql' ? driver.createPool(options) : new driver.Pool(options);
         if (type === 'postgresql') {
             // Without a listener, a connection that drops while idle would end the process.
             pool.on('error', (err) => console.error('[RapidfyJS DB] Idle PostgreSQL connection failed:', err.message));
@@ -125,7 +129,7 @@ class DatabaseManager {
             await pool.end().catch(() => {});
             throw err;
         }
-        return { type, system: name === 'mariadb' ? name : type, pool };
+        return { type, system: name === 'mariadb' ? name : type, pool, statements: type === 'postgresql' && prepare ? new Statements() : null };
     }
 
     /**
@@ -233,8 +237,8 @@ class DatabaseManager {
             type: () => this._sqlConnection(name).type,
             run: async (query) => {
                 const conn = this._sqlConnection(name);
-                const { text, values } = query.compile(conn.type);
-                return readResult(conn.type, await traceQuery(conn, text, () => send(conn.type, conn.pool, text, values)));
+                const compiled = query.compile(conn.type);
+                return readResult(conn.type, await traceQuery(conn, compiled.text, () => send(conn, conn.pool, compiled, false)));
             },
             atomic: (callback) => {
                 const conn = this._sqlConnection(name);
@@ -244,7 +248,8 @@ class DatabaseManager {
     }
 
     /** Runs them with the connection of a transaction. */
-    _clientExecutor({ type }, client) {
+    _clientExecutor(conn, client) {
+        const { type } = conn;
         const executor = {
             isTransaction: true,
             isDone: false,
@@ -252,8 +257,7 @@ class DatabaseManager {
             run: async (query) => {
                 // The connection may already work for somebody else.
                 if (executor.isDone) throw new Error('[RapidfyJS DB] The transaction is over. Is an await missing in it?');
-                const { text, values } = query.compile(type);
-                return readResult(type, await send(type, client, text, values));
+                return readResult(type, await send(conn, client, query.compile(type), true));
             },
             atomic: (callback) => callback(executor),
         };

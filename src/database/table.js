@@ -1,6 +1,6 @@
 'use strict';
 
-const { Query, Name } = require('./sql');
+const { Query, Joined, Name } = require('./sql');
 
 const toSnake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 const toCamel = (name) => name.replace(/(?<!^)_([a-z])/g, (_, letter) => letter.toUpperCase());
@@ -195,8 +195,15 @@ class Table {
             base = this._select({ where, columns, orderBy }).compile(type).text;
             if (this._texts.size < MAX_TEXTS) this._texts.set(shape, base);
         }
-        const text = base + this._range(limit, offset);
-        return { compile: () => ({ text, values }) };
+        // As values, so that the text stays the same for every page.
+        this._range(limit, offset);
+        let text = base;
+        for (const [word, value] of [['LIMIT', limit], ['OFFSET', offset]]) {
+            if (value === undefined) continue;
+            values.push(value);
+            text += ` ${word} ${type === 'mysql' ? '?' : `$${values.length}`}`;
+        }
+        return { compile: () => ({ text, values, isFixed: true }) };
     }
 
     _range(limit, offset) {
@@ -222,7 +229,7 @@ class Table {
             return this._executor.type() === 'mysql' ? sql`INSERT INTO ${this._table} () VALUES ()` : sql`INSERT INTO ${this._table} DEFAULT VALUES`;
         }
         const lists = rows.map((row) => sql`(${join(row, ', ')})`);
-        return sql`INSERT INTO ${this._table} (${join(names.map((name) => this._column(name)), ', ')}) VALUES ${join(lists, ', ')}`;
+        return sql`INSERT INTO ${this._table} (${join(names.map((name) => this._column(name)), ', ')}) VALUES ${lists.length === 1 ? lists[0] : new Joined(['', ...Array(lists.length - 1).fill(', '), ''], lists)}`;
     }
 
     _set(values) {
