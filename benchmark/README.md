@@ -2,6 +2,8 @@
 
 Compares RapidfyJS with Express 5 for the same requests. Both answer with the same data, and both check it where the table says so.
 
+![Requests per second of RapidfyJS and Express 5.3, with the numbers of the table below](../docs/images/express-speed-all.png)
+
 | Requests per second | RapidfyJS | Express 5.3 | Times | Lowest and highest round |
 | --- | ---: | ---: | ---: | --- |
 | Short JSON answer | 42,892 | 11,278 | 3.8 | 37,087 to 46,831, 10,384 to 11,918 |
