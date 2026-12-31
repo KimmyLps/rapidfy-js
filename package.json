@@ -45,13 +45,18 @@
   },
   "keywords": [
     "rapidfy-js",
-    "cli",
-    "node",
+    "nodejs",
+    "web-framework",
+    "rest-api",
     "backend",
-    "framework",
+    "typescript",
     "router",
     "validation",
-    "openapi"
+    "openapi",
+    "websocket",
+    "background-jobs",
+    "opentelemetry",
+    "cli"
   ],
   "author": "KimmyLps",
   "license": "MIT",
