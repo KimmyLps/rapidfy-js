@@ -10,4 +10,5 @@ uploads
 **.env.*
 
 .vscode/
-.vscode/!templates/app/.env.example
+.vscode/
+!templates/app/.env.example
