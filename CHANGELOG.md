@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.0
 
 - `table('orders')` has the everyday queries for PostgreSQL, MySQL and MariaDB: `find`, `first`, `count`, `paginate`, `insert`, `insertMany`, `update`, `updateOne` and `delete`, with types for TypeScript.
 - `` sql`SELECT * FROM orders WHERE id = ${id}` `` runs any SQL and keeps the values apart from it, in the same way for all three databases. [How to use both](docs/databases.md)
