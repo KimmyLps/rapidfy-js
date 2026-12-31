@@ -7,7 +7,9 @@
   </a>
 </p>
 
-<h3 align="center">A web framework for Node.js. Describe a route once, and get its checks, its documentation and its types.</h3>
+<h3 align="center">A web framework for Node.js</h3>
+
+<p align="center">Describe a route once. RapidfyJS checks its requests, documents it, and gives you the types.</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/rapidfy-js"><img src="https://img.shields.io/npm/v/rapidfy-js?labelColor=111a2e&color=2f4fe0" alt="npm version"></a>
