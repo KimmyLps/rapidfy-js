@@ -1,15 +1,27 @@
 'use strict';
 
 const fs = require('fs');
+const { fileURLToPath } = require('url');
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
+/** ES modules are in the stack as addresses, such as file:///C:/my%20app/index.js. */
+function readLocation(location) {
+    if (!location.startsWith('file://')) return location;
+    try {
+        return fileURLToPath(location);
+    } catch {
+        return location;
+    }
+}
 
 /** Stack frames; the ones from the application itself are marked. */
 function parseStack(stack) {
     return String(stack || '').split('\n').map((line) => {
-        const match = /^\s*at (?:(.*?) \()?(?:file:\/\/)?(.+?):(\d+):(\d+)\)?$/.exec(line);
+        const match = /^\s*at (?:(.*?) \()?(.+?):(\d+):(\d+)\)?$/.exec(line);
         if (!match) return null;
-        const [, name, file, row] = match;
+        const [, name, location, row] = match;
+        const file = readLocation(location);
         const isApp = !file.startsWith('node:') && !file.includes('node_modules') && !file.startsWith(__dirname);
         return { name: name || '(anonymous)', file, line: Number(row), isApp };
     }).filter(Boolean);

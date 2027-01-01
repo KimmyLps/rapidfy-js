@@ -3,8 +3,11 @@
 const fs = require('fs');
 const path = require('path');
 const { finished, pipeline } = require('stream');
+const { promisify } = require('util');
 const HttpError = require('../core/HttpError');
 const { mimeType } = require('./mime');
+
+const realpath = promisify(fs.realpath.native);
 
 /**
  * Up to this many bytes are read at once instead of streamed, which takes far fewer steps.
@@ -27,6 +30,36 @@ function resolveFile(filePath, root) {
 
 const hasDotfile = (absolute, root) => (root ? path.relative(path.resolve(root), absolute) : path.basename(absolute))
     .split(path.sep).some((part) => part.startsWith('.') && part !== '..' && part.length > 1);
+
+// Windows and macOS find "Page.html" as "page.html" too, and Windows has even more spellings.
+const hasOtherSpellings = process.platform === 'win32' || process.platform === 'darwin';
+
+/**
+ * Whether a path inside the root is spelled like the files themselves. Routes and middleware compare exactly,
+ * so a file must not have a second address. On Linux this is always so.
+ */
+async function isSpelledExactly(absolute, root) {
+    if (!hasOtherSpellings) return true;
+    const base = path.resolve(root);
+    const relative = path.relative(base, absolute);
+    if (relative === '') return true;
+    if (process.platform === 'win32' && relative.includes(':')) return false; // Another part of a file, not its name.
+    try {
+        const [realBase, real] = await Promise.all([realpath(base), realpath(absolute)]);
+        if (path.join(realBase, relative) === real) return true;
+    } catch {
+        // Some drives cannot tell. The steps below can.
+    }
+    // A link leads somewhere else, so look at each name on the way.
+    let folder = base;
+    for (const part of relative.split(path.sep)) {
+        const names = await fs.promises.readdir(folder).catch(() => []);
+        // macOS may keep a name such as "é" as two characters, while addresses have one.
+        if (!names.some((name) => name === part || name.normalize('NFC') === part)) return false;
+        folder = path.join(folder, part);
+    }
+    return true;
+}
 
 function isFresh(req, etag, modified) {
     const ifNoneMatch = req.headers['if-none-match'];
@@ -76,7 +109,7 @@ async function sendFile(req, res, filePath, options = {}) {
 
     try {
         const stats = await handle.stat();
-        if (!stats.isFile()) throw new HttpError(404, 'File Not Found');
+        if (!stats.isFile() || (options.root && !await isSpelledExactly(absolute, options.root))) throw new HttpError(404, 'File Not Found');
 
         const etag = `W/"${stats.size.toString(16)}-${Math.floor(stats.mtimeMs).toString(16)}"`;
         if (!res.hasHeader('Content-Type')) res.setHeader('Content-Type', mimeType(absolute));
@@ -141,4 +174,4 @@ async function sendFile(req, res, filePath, options = {}) {
     }
 }
 
-module.exports = { sendFile, isFresh, resolveFile };
+module.exports = { sendFile, isFresh, resolveFile, isSpelledExactly };

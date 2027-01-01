@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { sendFile, resolveFile } = require('../utils/send-file');
+const { sendFile, resolveFile, isSpelledExactly } = require('../utils/send-file');
 const { splitPath } = require('../core/path-pattern');
 
 /**
@@ -46,8 +46,10 @@ function serveStatic(root, options = {}) {
         // A path such as "app.js" is nearly always a file, so there is no need to look first whether it is a folder.
         if (path.extname(relative) && !req.pathname.endsWith('/') && await trySend(req, res, relative, true)) return undefined;
 
-        const stats = await fs.promises.stat(resolveFile(relative, base)).catch(() => null);
+        const absolute = resolveFile(relative, base);
+        const stats = await fs.promises.stat(absolute).catch(() => null);
         if (stats && stats.isDirectory()) {
+            if (!await isSpelledExactly(absolute, base)) return next();
             if (!index) return next();
             if (segments.length > 0 && !req.pathname.endsWith('/')) {
                 // Relative links on the page only work when the address ends with "/".

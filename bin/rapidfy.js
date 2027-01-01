@@ -58,9 +58,10 @@ function createProject(args) {
         fs.writeFileSync(path.join(target, '.env'), settings, { mode: 0o600 });
     }
 
+    const shown = path.relative(process.cwd(), target) || '.';
     console.log(`Created ${name}. Start it with:
 
-  cd ${path.relative(process.cwd(), target) || '.'}
+  cd ${/\s/.test(shown) ? `"${shown}"` : shown}
   npm install
   npm run dev`);
     return undefined;

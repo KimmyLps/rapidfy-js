@@ -1,0 +1,2 @@
+# The same line endings on every system, so that the tests and the files in the npm package do not depend on it.
+* text=auto eol=lf
