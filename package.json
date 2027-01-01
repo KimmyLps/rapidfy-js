@@ -22,6 +22,7 @@
     "dev": "node --watch examples/v1/index.js",
     "test": "jest",
     "test:new-project": "node scripts/check-new-project.js",
+    "test:tutorial": "node scripts/check-tutorial.js",
     "test:databases": "node --test tests/databases.live.js",
     "test:types": "tsc -p tests/types"
   },
@@ -64,7 +65,7 @@
   "bugs": {
     "url": "https://github.com/KimmyLps/rapidfy-js/issues"
   },
-  "homepage": "https://github.com/KimmyLps/rapidfy-js#readme",
+  "homepage": "https://kimmylps.github.io/rapidfy-js/",
   "dependencies": {
     "busboy": "^1.6.0",
     "fast-xml-parser": "^5.12.2",

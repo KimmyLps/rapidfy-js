@@ -1,0 +1,14 @@
+{
+  "name": "rapidfy-js-website",
+  "private": true,
+  "description": "Builds the documentation website from the guides in docs",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.js",
+    "dev": "node build.js --serve"
+  },
+  "dependencies": {
+    "marked": "^18.4.5",
+    "shiki": "^4.8.3"
+  }
+}

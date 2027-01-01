@@ -22,7 +22,8 @@
 
 <p align="center">
   <a href="#quick-start"><b>Quick start</b></a> ·
-  <a href="https://github.com/KimmyLps/rapidfy-js/blob/main/docs/README.md"><b>Guides</b></a> ·
+  <a href="https://kimmylps.github.io/rapidfy-js/tutorial/first-route/"><b>Tutorial</b></a> ·
+  <a href="https://kimmylps.github.io/rapidfy-js/#guides"><b>Guides</b></a> ·
   <a href="https://github.com/KimmyLps/rapidfy-js/tree/main/examples"><b>Examples</b></a> ·
   <a href="#speed"><b>Speed</b></a> ·
   <a href="https://github.com/KimmyLps/rapidfy-js/blob/main/CHANGELOG.md"><b>Changelog</b></a> ·
@@ -93,6 +94,8 @@ app.listen(3000, () => console.log('Open http://localhost:3000/docs'));
 A request with a missing name gets a 400 answer that says so, and `/docs` shows a page where you can try the route:
 
 ![The documentation page: a list of endpoints, the fields of "Create a user", and a console with its answer](https://raw.githubusercontent.com/KimmyLps/rapidfy-js/main/docs/images/api-docs.png)
+
+New to it? The [tutorial](https://kimmylps.github.io/rapidfy-js/tutorial/first-route/) builds an application in 8 steps, and the [website](https://kimmylps.github.io/rapidfy-js/) searches all guides.
 
 ## What is included
 
