@@ -6,7 +6,8 @@ const { Marked } = require('marked');
 const { changedLines } = require('./changed-lines');
 
 const escape = (text) => String(text).replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
-const plain = (html) => html.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[name]);
+/** The text between the tags. It is not safe as HTML: the pages escape it, and the search sets it as textContent. */
+const plain = (html) => html.split(/<[^>]*>/).join('').replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[name]);
 /** The same ids as on GitHub, so that links to headings work in both places. */
 const slug = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
 
