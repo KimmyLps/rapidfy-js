@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.5.0
 
 - New projects from `npx rapidfy-js new` confirm email addresses and reset forgotten passwords, with pages for the links. `npm run dev` prints the emails; set `SMTP_URL` to send them. [How it works, and how to add it to a project you have](docs/project-structure.md#emails)
 - Tested on Windows and macOS as well as Linux, including new projects from `npx rapidfy-js new`.
