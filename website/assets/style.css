@@ -11,6 +11,7 @@
     --side: #f4f6fa;
     --hover: #e8ecf4;
     --rule: #dfe4ed;
+    --track: #dfe4ed;
     --ink: #111a2e;
     --soft: #56627a;
     --deck: #111a2e;
@@ -46,6 +47,7 @@
     --side: #101a2d;
     --hover: #1b2741;
     --rule: #24314d;
+    --track: #24314d;
     --ink: #eaeffa;
     --soft: #a0adc8;
     --deck: #131e34;
@@ -206,12 +208,9 @@ mark { background: var(--mark); border-radius: 3px; color: var(--ink); }
 .stage .backdrop { --bar: 4.75rem; inset: calc(-1 * var(--bar)) 0 0; }
 /* The lines are faint behind the text, and clear where there is none. */
 .stage canvas { position: relative; mask-image: linear-gradient(90deg, rgb(0 0 0 / .1) 25%, #000 72%); }
-/* Light that moves slowly behind the network, and a fine grid like that of a map. */
-.stage .backdrop::before { content: ""; position: absolute; inset: -30% -10% -20% 20%; background: radial-gradient(closest-side, color-mix(in srgb, #2f4fe0 var(--light, 13%), transparent), transparent) 75% 20% / 60% 80% no-repeat, radial-gradient(closest-side, color-mix(in srgb, #00a896 var(--light, 13%), transparent), transparent) 20% 100% / 55% 75% no-repeat, radial-gradient(closest-side, color-mix(in srgb, #a04cc0 var(--light, 13%), transparent), transparent) 110% 100% / 50% 70% no-repeat; }
-[data-theme="dark"] .stage .backdrop { --light: 30%; }
-.stage .backdrop::after { content: ""; position: absolute; z-index: -1; inset: 0; background: radial-gradient(circle, var(--rule) 1px, transparent 1.5px) 0 0 / 22px 22px; mask-image: linear-gradient(100deg, transparent 30%, #000); }
-[data-motion="on"] .stage .backdrop::before { animation: drift 26s ease-in-out infinite alternate; }
-@keyframes drift { from { transform: translate(-4%, -4%) scale(1); } to { transform: translate(6%, 7%) scale(1.15); } }
+/* One soft light in the colour of the logo. */
+.stage .backdrop::before { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 90% at 85% 0%, color-mix(in srgb, #2f4fe0 var(--light, 6%), transparent), transparent); }
+[data-theme="dark"] .stage .backdrop { --light: 16%; }
 .guide main { position: relative; z-index: 0; }
 .guide .backdrop { inset: 0 0 auto; height: 30rem; mask-image: linear-gradient(#000, transparent); }
 .guide canvas { mask-image: linear-gradient(90deg, transparent 20%, rgb(0 0 0 / .42) 75%); }
@@ -325,8 +324,7 @@ footer a { color: inherit; }
     .network ol { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 1.25rem; }
 }
 @media (max-width: 46rem) {
-    .stage .backdrop { --bar: 9.5rem; }
-    .stage .backdrop::before { inset: -10% -40%; background-size: 90% 45%, 80% 40%, 80% 40%; }
+    .stage .backdrop { --bar: 10.5rem; }
     .stage canvas { mask-image: linear-gradient(90deg, rgb(0 0 0 / .18), rgb(0 0 0 / .6)); }
     .home-bar { flex-wrap: wrap; gap: .75rem 1rem; }
     .home-bar nav { order: 3; width: 100%; margin: 0; }

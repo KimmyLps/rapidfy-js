@@ -8,7 +8,8 @@
     const canvas = document.querySelector('.backdrop canvas');
     const root = document.documentElement;
     const context = canvas.getContext('2d');
-    const only = canvas.dataset.line; // On a guide: the line of this page. The others stay grey.
+    const isGuide = canvas.dataset.line !== undefined;
+    const main = Number(canvas.dataset.line || 0); // The one line with colour: on a guide, that of the page. The others are grey.
 
     /*
      * Lines on a grid, drawn from left to right. x counts from the right edge, because the text is on the left.
@@ -30,22 +31,11 @@
     let lines = [];
     let stations = [];
     let quiet; // The network at rest
-    let bright; // The same in full colour, seen around the pointer
+    let bright; // The same, lit up, seen around the pointer
     const spot = document.createElement('canvas');
     const pointer = { x: 0, y: 0, strength: 0, target: 0 };
 
     const css = (element, name) => getComputedStyle(element).getPropertyValue(name).trim();
-
-    function colours() {
-        const probe = document.createElement('i');
-        canvas.parentNode.append(probe);
-        const list = LINES.map((_, line) => {
-            probe.dataset.line = line;
-            return css(probe, '--c');
-        });
-        probe.remove();
-        return list;
-    }
 
     /** Points at equal distances along the corners, with round bends. */
     function trace(corners) {
@@ -92,13 +82,14 @@
         context.setTransform(scale, 0, 0, scale, 0, 0);
 
         const unit = Math.max(30, Math.min(height / 12.5, 52));
-        const list = colours();
-        const neutral = css(root, '--rule');
+        const accent = css(canvas, '--c');
+        const grey = css(root, '--track');
+        const light = css(root, '--soft');
         lines = LINES.map((corners, line) => {
             const places = corners.map(([x, y]) => [width - x * unit, y * unit]);
             const points = trace(places).filter(([x]) => x > -40);
-            const isGrey = only !== undefined && Number(only) !== line;
-            return { line, places, points, colour: isGrey ? neutral : list[line], isGrey, trains: [] };
+            const isMain = line === main;
+            return { line, places, points, colour: isMain ? accent : grey, lit: isMain ? accent : light, isMain, trains: [] };
         });
 
         // Where two lines meet, people change trains. The others are ordinary stops.
@@ -111,7 +102,7 @@
         for (const one of segments) {
             for (const two of segments) {
                 const at = one.line < two.line && crossing(one.ends, two.ends);
-                if (at) add(...at, Number(only) === two.line ? two.line : one.line, true);
+                if (at) add(...at, main === two.line ? two.line : one.line, true);
             }
         }
         for (const { line, points } of lines) for (let i = 50; i < points.length; i += Math.round(unit * 4 / STEP)) add(...points[i], line, false);
@@ -124,7 +115,7 @@
                 });
                 return at && { at, station };
             }).filter(Boolean);
-            const count = lines[line].isGrey ? 0 : only === undefined ? Math.max(1, Math.round(points.length * STEP / 1100)) : 2;
+            const count = isGuide && !lines[line].isMain ? 0 : lines[line].isMain ? 2 : 1;
             lines[line].trains = Array.from({ length: count }, (_, index) => ({ at: points.length * (index + .35 + line * .13) / count, speed: SPEED * (1 + (line % 3) * .18) }));
         }
 
@@ -136,21 +127,21 @@
             draw(target);
             return copy;
         };
-        quiet = layer((target) => drawNetwork(target, 1, only === undefined ? .3 : .55));
-        bright = layer((target) => drawNetwork(target, 1, 1));
+        quiet = layer((target) => drawNetwork(target, 1));
+        bright = layer((target) => drawNetwork(target, 1, true));
         spot.width = spot.height = Math.round(440 * scale);
     }
 
-    function drawNetwork(target, progress, strength) {
+    function drawNetwork(target, progress, isLit = false) {
         const page = css(root, '--page');
-        target.lineWidth = 5;
+        target.lineWidth = 3;
         target.lineJoin = target.lineCap = 'round';
-        target.globalAlpha = strength;
-        for (const { points, colour, line } of lines) {
+        for (const { points, colour, lit, line, isMain } of lines) {
+            target.globalAlpha = isLit ? .8 : isMain ? .5 : 1;
             const shown = Math.min(1, Math.max(0, progress * 1.5 - line * .1));
             const end = Math.floor(points.length * (1 - (1 - shown) ** 3));
             if (end < 2) continue;
-            target.strokeStyle = colour;
+            target.strokeStyle = isLit ? lit : colour;
             target.beginPath();
             for (let i = 0; i < end; i++) target.lineTo(...points[i]);
             target.stroke();
@@ -159,31 +150,30 @@
             const size = Math.min(1, Math.max(0, progress * 2.4 - 1 - x / width * .4));
             if (!size) continue;
             target.beginPath();
-            target.arc(x, y, (isBig ? 9 : 5.5) * size, 0, 7);
+            target.arc(x, y, (isBig ? 7 : 4.5) * size, 0, 7);
             target.globalAlpha = 1;
             target.fillStyle = page;
             target.fill();
-            target.globalAlpha = strength;
-            target.lineWidth = isBig ? 4 : 3;
-            target.strokeStyle = lines[line].colour;
+            target.lineWidth = isBig ? 3 : 2.5;
+            target.strokeStyle = isLit ? lines[line].lit : lines[line].colour;
             target.stroke();
         }
         target.globalAlpha = 1;
     }
 
     /** A bright head with a tail that fades out along the line. */
-    function drawTrain({ points, colour }, { at }, strength) {
+    function drawTrain({ points, lit }, { at }, strength) {
         const head = Math.floor(at);
-        const clear = `${colour}00`; // The same colour: "transparent" is black, which turns the end of a fade grey
+        const clear = `${lit}00`; // The same colour: "transparent" is black, which turns the end of a fade grey
         const from = Math.max(0, head - 54);
         const to = Math.min(head, points.length - 1);
         if (to - from > 1) {
             const fade = context.createLinearGradient(...points[from], ...points[to]);
             fade.addColorStop(0, clear);
-            fade.addColorStop(1, colour);
+            fade.addColorStop(1, lit);
             context.globalAlpha = strength;
             context.strokeStyle = fade;
-            context.lineWidth = 5;
+            context.lineWidth = 3;
             context.lineCap = 'butt';
             context.beginPath();
             for (let i = from; i <= to; i++) context.lineTo(...points[i]);
@@ -191,20 +181,14 @@
         }
         if (!points[head]) return;
         const [x, y] = points[head];
-        const halo = context.createRadialGradient(x, y, 0, x, y, 26);
-        halo.addColorStop(0, colour);
-        halo.addColorStop(1, clear);
-        context.globalAlpha = strength * .35;
-        context.fillStyle = halo;
-        context.fillRect(x - 26, y - 26, 52, 52);
         context.globalAlpha = strength;
-        context.fillStyle = colour;
+        context.fillStyle = lit;
         context.beginPath();
-        context.arc(x, y, 5, 0, 7);
+        context.arc(x, y, 4, 0, 7);
         context.fill();
     }
 
-    /** The network in full colour, in a soft circle around the pointer. */
+    /** The network lit up, in a soft circle around the pointer. */
     function drawSpot() {
         const scale = canvas.width / width;
         const size = spot.width;
@@ -227,7 +211,7 @@
     function draw(seconds) {
         context.clearRect(0, 0, width, height);
         const progress = Math.min(1, age / INTRO);
-        if (progress < 1) drawNetwork(context, progress, only === undefined ? .3 : .55);
+        if (progress < 1) drawNetwork(context, progress);
         else context.drawImage(quiet, 0, 0, width, height);
 
         pointer.strength += (pointer.target - pointer.strength) * Math.min(1, seconds * 6);
@@ -246,12 +230,12 @@
         // A station answers when a train arrives.
         for (const station of stations) {
             if (station.glow <= 0) continue;
-            const radius = station.isBig ? 9 : 5.5;
+            const radius = station.isBig ? 7 : 4.5;
             context.globalAlpha = station.glow * strength;
-            context.strokeStyle = lines[station.line].colour;
+            context.strokeStyle = lines[station.line].lit;
             context.lineWidth = 2;
             context.beginPath();
-            context.arc(station.x, station.y, radius + (1 - station.glow) * 20, 0, 7);
+            context.arc(station.x, station.y, radius + (1 - station.glow) * 14, 0, 7);
             context.stroke();
             station.glow -= seconds * 1.1;
         }
