@@ -77,7 +77,7 @@ async function build() {
     write('search.json', JSON.stringify(pages.flatMap(searchEntries)));
     write('sitemap.xml', templates.sitemap({ site: SITE, pages }));
 
-    for (const name of ['style.css', 'app.js']) copy(`website/assets/${name}`, `assets/${name}`);
+    for (const name of ['style.css', 'app.js', 'network.js']) copy(`website/assets/${name}`, `assets/${name}`);
     copy('website/assets/docs-page.png', 'assets/docs-page.png');
     for (const name of ['jetbrains-mono.woff2', 'anuphan-thai.woff2', 'icon.svg', 'LICENSE-jetbrains-mono.txt', 'LICENSE-anuphan.txt']) copy(`src/docs/ui/${name}`, `assets/${name}`);
     for (const name of ['logo-light.svg', 'logo-dark.svg', 'social-preview.png', 'express-speed-light.svg', 'express-speed-dark.svg']) copy(`docs/images/${name}`, `assets/${name}`);

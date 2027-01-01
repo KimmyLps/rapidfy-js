@@ -11,6 +11,7 @@
     --side: #f4f6fa;
     --hover: #e8ecf4;
     --rule: #dfe4ed;
+    --track: #dfe4ed;
     --ink: #111a2e;
     --soft: #56627a;
     --deck: #111a2e;
@@ -46,6 +47,7 @@
     --side: #101a2d;
     --hover: #1b2741;
     --rule: #24314d;
+    --track: #24314d;
     --ink: #eaeffa;
     --soft: #a0adc8;
     --deck: #131e34;
@@ -199,14 +201,32 @@ mark { background: var(--mark); border-radius: 3px; color: var(--ink); }
 #search .status { flex: none; padding: .75rem 1.25rem; color: var(--soft); font-size: .8125rem; overflow-wrap: anywhere; }
 #results:not(:empty) + .status { border-top: 1px solid var(--rule); }
 
+/* ---------------------------------------------------------------- Background (network.js) */
+.backdrop { position: absolute; z-index: -1; overflow: hidden; pointer-events: none; }
+.backdrop canvas { display: block; width: 100%; height: 100%; }
+.stage { position: relative; padding-bottom: clamp(3rem, 8vh, 5rem); }
+.stage .backdrop { --bar: 4.75rem; inset: calc(-1 * var(--bar)) 0 0; }
+/* The lines are faint behind the text, and clear where there is none. */
+.stage canvas { position: relative; mask-image: linear-gradient(90deg, rgb(0 0 0 / .1) 25%, #000 72%); }
+/* One soft light in the colour of the logo. */
+.stage .backdrop::before { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 90% at 85% 0%, color-mix(in srgb, #2f4fe0 var(--light, 6%), transparent), transparent); }
+[data-theme="dark"] .stage .backdrop { --light: 16%; }
+.guide main { position: relative; z-index: 0; }
+.guide .backdrop { inset: 0 0 auto; height: 30rem; mask-image: linear-gradient(#000, transparent); }
+.guide canvas { mask-image: linear-gradient(90deg, transparent 20%, rgb(0 0 0 / .42) 75%); }
+[data-theme="dark"] .guide canvas { mask-image: linear-gradient(90deg, transparent 20%, rgb(0 0 0 / .8) 75%); }
+.play, [data-motion="off"] .pause { display: none; }
+[data-motion="off"] .play { display: block; }
+.map .top span { display: flex; }
+
 /* ---------------------------------------------------------------- Start page */
-.home-bar { display: flex; align-items: center; gap: 1.5rem; max-width: 84rem; margin: 0 auto; padding: 1rem clamp(1.25rem, 4vw, 3rem); }
+.home-bar { position: relative; z-index: 1; display: flex; align-items: center; gap: 1.5rem; max-width: 84rem; margin: 0 auto; padding: 1rem clamp(1.25rem, 4vw, 3rem); }
 .home-bar nav { display: flex; gap: 1.5rem; margin-right: auto; margin-left: 1rem; }
 .home-bar nav a { color: var(--ink); text-decoration: none; }
 .home-bar nav a:hover { color: var(--c); }
 .home-bar .find { width: 13rem; }
 .home-bar > div { display: flex; }
-.home main > section, footer { max-width: 84rem; margin: 0 auto; padding: 0 clamp(1.25rem, 4vw, 3rem); }
+.home main > section, .stage > section, footer { max-width: 84rem; margin: 0 auto; padding: 0 clamp(1.25rem, 4vw, 3rem); }
 .hero { padding-top: clamp(2.5rem, 9vh, 6rem) !important; }
 .hero h1 { font-size: clamp(2.25rem, 6.2vw, 5rem); font-weight: 800; line-height: 1.02; letter-spacing: -.065em; }
 .hero p { max-width: 46rem; margin-top: 1.5rem; color: var(--soft); font-size: clamp(1rem, 1.4vw, 1.125rem); }
@@ -218,7 +238,7 @@ mark { background: var(--mark); border-radius: 3px; color: var(--ink); }
 .button:hover { filter: brightness(1.12); }
 
 /* One route, and the four stations that it reaches. */
-.home main > .route { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); max-width: none; margin-top: clamp(3rem, 8vh, 5rem); padding-block: clamp(2rem, 5vw, 3.5rem); padding-inline: max(clamp(1.25rem, 4vw, 3rem), (100vw - 78rem) / 2); background: var(--deck); color: var(--deck-ink); color-scheme: dark; }
+.home main > .route { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); max-width: none; padding-block: clamp(2rem, 5vw, 3.5rem); padding-inline: max(clamp(1.25rem, 4vw, 3rem), (100vw - 78rem) / 2); background: var(--deck); color: var(--deck-ink); color-scheme: dark; }
 .route .code { background: none; border-radius: 0; }
 .route .code figcaption { background: none; padding: 0 5rem 0 0; font-size: .9375rem; font-weight: 700; line-height: 1.5rem; }
 .route .code figcaption + pre { margin-top: 2.25rem; }
@@ -230,7 +250,11 @@ mark { background: var(--mark); border-radius: 3px; color: var(--ink); }
 .to input { position: absolute; opacity: 0; pointer-events: none; }
 .stations { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; position: relative; margin-left: calc(-1 * clamp(0rem, 7vw, 8rem)); padding-left: clamp(0rem, 7vw, 8rem); }
 .stations::before { content: ""; position: absolute; left: 0; right: 3rem; top: 9px; height: 6px; background: #97abff; }
-.stations label { position: relative; padding: 2.125rem 0 .25rem; color: var(--deck-soft); font-size: .875rem; line-height: 1.4; cursor: pointer; }
+/* A train on the line of the route. */
+.stations::after { content: ""; position: absolute; left: 0; top: 9px; width: 4rem; height: 6px; background: linear-gradient(90deg, transparent, #fff); border-radius: 6px; opacity: 0; }
+[data-motion="on"] .stations::after { animation: ride 4.5s cubic-bezier(.45, .1, .55, .9) infinite; }
+@keyframes ride { 0% { left: 0; opacity: 0; } 8% { opacity: 1; } 78% { opacity: 1; } 88%, 100% { left: calc(100% - 7rem); opacity: 0; } }
+.stations label { position: relative; z-index: 1; padding: 2.125rem 0 .25rem; color: var(--deck-soft); font-size: .875rem; line-height: 1.4; cursor: pointer; }
 .stations label:hover { color: var(--deck-ink); }
 .stations label::before { content: ""; position: absolute; left: 0; top: 2px; width: 20px; height: 20px; background: var(--deck); border: 5px solid #97abff; border-radius: 50%; transition: border-color .15s, background .15s; }
 .result { display: none; min-height: 22.5rem; margin-top: 1.25rem; }
@@ -300,6 +324,8 @@ footer a { color: inherit; }
     .network ol { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 1.25rem; }
 }
 @media (max-width: 46rem) {
+    .stage .backdrop { --bar: 10.5rem; }
+    .stage canvas { mask-image: linear-gradient(90deg, rgb(0 0 0 / .18), rgb(0 0 0 / .6)); }
     .home-bar { flex-wrap: wrap; gap: .75rem 1rem; }
     .home-bar nav { order: 3; width: 100%; margin: 0; }
     .home-bar .find { order: 4; width: 100%; }
@@ -325,6 +351,6 @@ footer a { color: inherit; }
     html { scroll-behavior: smooth; }
 }
 @media print {
-    .map, .bar, aside, .sign, .edit, .copy { display: none !important; }
+    .backdrop, .map, .bar, aside, .sign, .edit, .copy { display: none !important; }
     .guide, .guide main { display: block; }
 }
