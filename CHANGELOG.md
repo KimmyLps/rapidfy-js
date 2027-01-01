@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New projects from `npx rapidfy-js new` confirm email addresses and reset forgotten passwords, with pages for the links. `npm run dev` prints the emails; set `SMTP_URL` to send them. [How it works, and how to add it to a project you have](docs/project-structure.md#emails)
 - Tested on Windows and macOS as well as Linux, including new projects from `npx rapidfy-js new`.
 - `static()`, and `res.sendFile()` with `root`, find a file only by its exact name on Windows and macOS, as on Linux. Before, `/Logo.png` also found `logo.png` there and then failed on a Linux server. If an address gives 404 now, write it like the file.
 - On Windows, the error page for development shows the source of ES modules too.

@@ -27,6 +27,15 @@ function readConfig(env) {
         return value;
     };
 
+    const url = (name, protocols, fallback) => {
+        const value = env[name] || fallback;
+        // The value itself can contain a password, so the message leaves it out.
+        if (value && !protocols.includes(URL.canParse(value) && new URL(value).protocol)) {
+            problems.push(`${name} must be an address that starts with ${protocols.map((protocol) => `${protocol}//`).join(' or ')}.`);
+        }
+        return value;
+    };
+
     const config = {
         isProduction,
         port: number('PORT', 3000),
@@ -36,6 +45,9 @@ function readConfig(env) {
         databasePrepare: choice('DATABASE_PREPARE', 'true', ['true', 'false']) === 'true',
         redisUrl: env.REDIS_URL || null,
         jwtSecret: required('JWT_SECRET', 'Create one: node -p "crypto.randomBytes(32).toString(\'hex\')"'),
+        smtpUrl: url('SMTP_URL', ['smtp:', 'smtps:'], null),
+        mailFrom: env.MAIL_FROM || null,
+        appUrl: url('APP_URL', ['http:', 'https:'], `http://localhost:${env.PORT || 3000}`).replace(/\/+$/, ''),
         trustProxy: number('TRUST_PROXY', 0),
         corsOrigins: (env.CORS_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean),
         docs: choice('DOCS', String(!isProduction), ['true', 'false']) === 'true',
@@ -43,6 +55,10 @@ function readConfig(env) {
         loginRateLimit: number('LOGIN_RATE_LIMIT', 10, 1),
     };
     if (config.jwtSecret && Buffer.byteLength(config.jwtSecret) < 32) problems.push('JWT_SECRET is too short. It needs at least 32 bytes.');
+    if (config.smtpUrl) {
+        required('MAIL_FROM', 'It is the sender of the emails, such as no-reply@example.com.');
+        if (isProduction) required('APP_URL', 'The links in emails start with it, such as https://www.example.com.');
+    }
 
     if (problems.length > 0) throw new ConfigError(`The server cannot start:\n- ${problems.join('\n- ')}`);
     return config;

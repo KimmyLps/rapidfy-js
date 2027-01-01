@@ -1,6 +1,6 @@
 # {{name}}
 
-An API built with [RapidfyJS](https://github.com/KimmyLps/rapidfy-js), with login, PostgreSQL and tests.
+An API built with [RapidfyJS](https://github.com/KimmyLps/rapidfy-js), with login, emails, PostgreSQL and tests.
 
 ```bash
 npm install
@@ -11,6 +11,8 @@ npm test
 You need Node.js 20.12 or newer, and no database: `npm run dev` brings a small PostgreSQL that keeps its data in `.data`. To use another one, set `DATABASE_URL` in `.env`.
 
 Without `REDIS_URL`, logins are in the memory of the server, so you have to log in again after it restarts.
+
+Without `SMTP_URL`, `npm run dev` prints the emails, with their links, instead of sending them.
 
 ## Where things are
 
@@ -23,9 +25,11 @@ src/
   redis.js         Connects to Redis, if REDIS_URL is set
   auth.js          Tokens and how long they last
   rate-limit.js    Limits for all routes, and for logins
+  jobs.js          Work in the background, such as emails
+  mailer.js        Sends emails, or prints them
   health.js        /health/live and /health/ready
   modules/
-    accounts/      Register, log in, refresh, log out
+    accounts/      Register, log in, log out, confirm the email address, reset the password
     notes/         An example with an owner for each entry
 migrations/        Changes to the tables, in order
 public/            Files for the browser
@@ -33,18 +37,32 @@ scripts/           The database for development and tests
 tests/             Send real requests to the application
 ```
 
-A module has two files: `*.routes.js` checks the request and answers it, `*.store.js` has the [queries](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/databases.md).
+A module has two files: `*.routes.js` checks the request and answers it, `*.store.js` has the [queries](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/databases.md). A module that sends emails has them in `*.emails.js`.
 
 ## Add a module
 
 1. Copy `src/modules/notes`, and change the rules, the routes and the SQL.
-2. Create its table in a new file, such as `migrations/002_orders.sql`. The server runs it at the next start.
+2. Create its table in a new file, such as `migrations/003_orders.sql`. The server runs it at the next start.
 3. Add its routes to `src/app.js`.
 4. Copy `tests/notes.test.js`.
 
+## Emails
+
+A new account gets an email to confirm its address, and `POST /api/auth/forgot-password` sends a link to choose a new password. Both links open a page in `public`. Link to `/reset-password.html` from your login page: without a link from an email, it asks for the address.
+
+People can log in before they have confirmed their address, and `emailVerifiedAt` of the user says whether they have. For routes that need it:
+
+```js
+const { requireVerifiedEmail } = require('../accounts/require-verified-email');
+
+router.use(auth.requireLogin, requireVerifiedEmail);
+```
+
+The texts are in `src/modules/accounts/accounts.emails.js`. To use pages of your own, change the addresses there.
+
 ## Go to production
 
-`.env.example` explains every setting. Set `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET` and, unless logins may end with every restart, `REDIS_URL`. Then run `npm ci --omit=dev` and `npm start`.
+`.env.example` explains every setting. Set `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET` and, unless logins may end with every restart, `REDIS_URL`. To send emails, set `SMTP_URL`, `MAIL_FROM` and `APP_URL`; every email service shows its SMTP settings. Then run `npm ci --omit=dev` and `npm start`.
 
 Or start everything with Docker. It takes the secrets from `.env`:
 

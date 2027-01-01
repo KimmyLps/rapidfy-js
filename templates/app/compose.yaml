@@ -10,6 +10,9 @@ services:
       DATABASE_URL: postgres://app:${POSTGRES_PASSWORD:?Set it in .env}@postgres:5432/app
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:?Set it in .env}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_URL: ${APP_URL:-}
       TRUST_PROXY: ${TRUST_PROXY:-0}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       DOCS: ${DOCS:-false}

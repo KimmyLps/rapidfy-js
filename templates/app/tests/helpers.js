@@ -2,6 +2,7 @@
 
 const { randomUUID } = require('crypto');
 const { once } = require('events');
+const { setTimeout: sleep } = require('timers/promises');
 const { createApp } = require('../src/app');
 const { readConfig } = require('../src/config');
 const database = require('../src/database');
@@ -17,7 +18,8 @@ async function startApp(env = {}) {
         LOGIN_RATE_LIMIT: '100000',
         ...env,
     });
-    const app = createApp({ config });
+    const mails = []; // Instead of a mail server.
+    const app = createApp({ config, mailer: { send: async (mail) => { mails.push(mail); } } });
     app.onStart(() => database.connect(config));
     app.onClose(() => database.disconnect());
     const server = app.listen(0, '127.0.0.1');
@@ -40,7 +42,18 @@ async function startApp(env = {}) {
         return { ...account, ...body.data };
     }
 
-    return { call, register, stop: () => app.close() };
+    /** Waits for an email, removes it from the list, and returns it with the token of its link. */
+    async function mail(to, page) {
+        for (const end = Date.now() + 5000; Date.now() < end; await sleep(10)) {
+            const index = mails.findIndex((entry) => entry.to === to && entry.text.includes(page));
+            if (index < 0) continue;
+            const [found] = mails.splice(index, 1);
+            return { ...found, token: found.text.match(/#([\w-]+)$/m)[1] };
+        }
+        throw new Error(`No email with ${page} came to ${to}`);
+    }
+
+    return { call, register, mail, mails, stop: () => app.close() };
 }
 
 module.exports = { startApp };

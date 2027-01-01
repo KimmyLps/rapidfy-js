@@ -78,7 +78,7 @@ async function develop(folder, readyPath, work) {
     const isReady = async () => (await call('GET', readyPath)).status === 200;
     try {
         await waitUntil('ready', isReady);
-        await work({ call, waitUntil });
+        await work({ call, waitUntil, printed: (pattern) => child.output.match(pattern)?.[1] });
     } catch (err) {
         err.message += `\nOutput of npm run dev:\n${child.output}`;
         throw err;
@@ -107,13 +107,25 @@ async function checkRestart(file, { call, waitUntil }) {
 async function checkApp(folder) {
     await run(folder, ['test']);
     const account = { name: 'Kim', email: 'kim@example.com', password: 'correct horse' };
+    const newPassword = 'another horse';
     const logIn = async (call) => (await call('POST', '/api/auth/login', { body: account })).json().data.token;
     const readNotes = async (call) => (await call('GET', '/api/notes', { token: await logIn(call) })).json().data.map((note) => note.text);
 
-    await develop(folder, '/health/ready', async ({ call, waitUntil }) => {
+    await develop(folder, '/health/ready', async ({ call, waitUntil, printed }) => {
         await checkPages(call);
         assert.equal((await call('POST', '/api/auth/register', { body: account })).status, 201);
         assert.equal((await call('POST', '/api/notes', { body: { text: 'สวัสดี' }, token: await logIn(call) })).status, 201);
+        // Without a mail server, the emails are in the output.
+        const openLink = async (page, body) => {
+            const link = new RegExp(`/${page}\\.html#([\\w-]{43})`);
+            await waitUntil(`sent the link to ${page}`, async () => printed(link));
+            assert.equal((await call('GET', `/${page}.html`)).status, 200);
+            assert.equal((await call('POST', `/api/auth/${page}`, { body: { token: printed(link), ...body } })).status, 204);
+        };
+        await openLink('verify-email');
+        assert.equal((await call('POST', '/api/auth/forgot-password', { body: { email: account.email } })).status, 202);
+        await openLink('reset-password', { password: newPassword });
+        account.password = newPassword;
         await checkRestart(path.join(folder, 'src/app.js'), { call, waitUntil });
         assert.deepEqual(await readNotes(call), ['สวัสดี']);
     });

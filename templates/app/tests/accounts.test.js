@@ -12,7 +12,7 @@ test('a new account can log in, and its password stays secret', async () => {
     const { email, password } = await app.register();
     const { status, body } = await app.call('POST', '/api/auth/login', { body: { email: email.toUpperCase(), password } });
     assert.equal(status, 200);
-    assert.deepEqual(Object.keys(body.data.user).sort(), ['createdAt', 'email', 'id', 'name']);
+    assert.deepEqual(Object.keys(body.data.user).sort(), ['createdAt', 'email', 'emailVerifiedAt', 'id', 'name']);
 
     const me = await app.call('GET', '/api/auth/me', { token: body.data.token });
     assert.equal(me.body.data.email, email);
