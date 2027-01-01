@@ -292,12 +292,12 @@ describe('several processes', () => {
         const bus = createBus();
         const [first, second] = [createRooms(bus), createRooms(bus)];
         const servers = await Promise.all([first, second].map(start));
-        const counted = async (app, expected) => {
-            for (let i = 0; i < 200 && app.sockets.count(1) !== expected; i++) await new Promise((resolve) => { setTimeout(resolve, 5); });
-            expect(app.sockets.count(1)).toBe(expected);
+        const counted = async (app, expected, room = 1) => {
+            for (let i = 0; i < 200 && app.sockets.count(room) !== expected; i++) await new Promise((resolve) => { setTimeout(resolve, 5); });
+            expect(app.sockets.count(room)).toBe(expected);
         };
         const [a] = await Promise.all([connect(servers[0], '/1'), connect(servers[0], '/1'), connect(servers[1], '/1'), connect(servers[1], '/2')]);
-        await Promise.all([counted(first, 3), counted(second, 3)]);
+        await Promise.all([counted(first, 3), counted(second, 3), counted(first, 1, 2)]); // The rooms can arrive in separate messages
         expect([first.sockets.count(2), first.sockets.count('3'), first.sockets.in(1).length]).toEqual([1, 0, 2]);
 
         const late = createRooms(bus);
