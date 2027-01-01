@@ -6,6 +6,7 @@ const ICONS = {
     search: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>',
     menu: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
     theme: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg>',
+    motion: '<svg class="pause" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg><svg class="play" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5Z"/></svg>',
     github: '<svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>',
 };
 
@@ -46,6 +47,7 @@ let theme; try { theme = localStorage.getItem('theme'); } catch {}
 document.documentElement.dataset.theme = theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 </script>
 <script src="${base}assets/app.js" data-base="${base}" defer></script>
+<script src="${base}assets/network.js" defer></script>
 </head>
 <body class="${className}">
 <a class="skip" href="#main">Skip to content</a>
@@ -58,6 +60,8 @@ ${SEARCH}
 
 const searchButton = '<button type="button" class="find" aria-haspopup="dialog"><span>Search</span><kbd>/</kbd></button>';
 const themeButton = `<button type="button" class="icon theme" aria-label="Dark mode">${ICONS.theme}</button>`;
+const motionButton = `<button type="button" class="icon motion" aria-label="Pause the background">${ICONS.motion}</button>`;
+const backdrop = (line) => `<div class="backdrop" aria-hidden="true"><canvas${line === undefined ? '' : ` data-line="${line}"`}></canvas></div>`;
 const githubLink = (site) => `<a class="icon" href="${site.repository}" aria-label="RapidfyJS on GitHub">${ICONS.github}</a>`;
 
 /** Only the line you are on is open, so the menu stays short however many pages there are. */
@@ -80,12 +84,13 @@ function guide({ site, menu, page, previous, next }) {
     <button type="button" class="icon find-small" aria-label="Search">${ICONS.search}</button>
 </header>
 <nav id="map" class="map" aria-label="Pages">
-    <div class="top">${logo(base)}${themeButton}</div>
+    <div class="top">${logo(base)}<span>${motionButton}${themeButton}</span></div>
     ${searchButton}
     <div class="lines">${menuOf(menu, base, page)}</div>
     <p class="foot"><a href="${site.repository}">GitHub</a> <span>Version ${site.version}</span></p>
 </nav>
 <main id="main" tabindex="-1" data-line="${page.line}">
+${backdrop(page.line)}
 <article>
 ${inTutorial ? `<p class="step">Step ${page.step} of ${page.steps}</p>` : ''}
 <h1>${escape(page.title)}</h1>
@@ -111,7 +116,7 @@ const homeBar = (site, base) => `
     ${logo(base)}
     <nav aria-label="Main"><a href="${base}tutorial/first-route/">Tutorial</a><a href="${base || './'}#guides">Guides</a><a href="${base}changelog/">Changelog</a></nav>
     ${searchButton}
-    <div>${githubLink(site)}${themeButton}</div>
+    <div>${githubLink(site)}${motionButton}${themeButton}</div>
 </header>`;
 
 /** Every group of guides as a line with its stations. */
@@ -195,6 +200,8 @@ function home({ site, menu, code }) {
     const count = menu[0].pages.length;
     const body = `${homeBar(site, '')}
 <main id="main" tabindex="-1">
+<div class="stage">
+${backdrop()}
 <section class="hero">
     <h1>Describe a route once</h1>
     <p>RapidfyJS is a web framework for Node.js. From one description of a route, it checks the requests, writes the documentation, and gives you the types and a client.</p>
@@ -204,6 +211,7 @@ function home({ site, menu, code }) {
     </div>
     <p>Then <code>cd my-app</code>, <code>npm install</code> and <code>npm run dev</code>. You need Node.js 20 or newer, and no database.</p>
 </section>
+</div>
 <section class="route" aria-label="What one route gives you">
     <div class="from">${code(ROUTE, 'javascript', { title: 'One route' })}</div>
     <div class="to">
@@ -243,7 +251,7 @@ function notFound({ site, menu }) {
     const base = new URL(site.url).pathname;
     const body = `${homeBar(site, base)}
 <main id="main" tabindex="-1">
-<section class="hero"><h1>No page at this address</h1><p>Search for what you need with the / key, or choose a guide.</p></section>
+<div class="stage">${backdrop()}<section class="hero"><h1>No page at this address</h1><p>Search for what you need with the / key, or choose a guide.</p></section></div>
 <section class="guides">${network(menu, base)}</section>
 </main>`;
     return document({ site, base, className: 'home', body, title: 'Page not found | RapidfyJS', description: 'This page does not exist.' });
