@@ -1,6 +1,21 @@
 # Guides
 
-New here? Begin with the [quick start](../README.md#quick-start). These guides describe the newest version of RapidfyJS.
+These pages are also a [website with search](https://kimmylps.github.io/rapidfy-js/).
+
+New here? Begin with the [quick start](../README.md#quick-start), or build an application in the tutorial. These guides describe the newest version of RapidfyJS.
+
+## Learn step by step
+
+Build the departure board of a railway station, from one file to an application that is ready for the internet.
+
+* [Your first route](tutorial/first-route.md): create a project, and read its documentation
+* [Check what comes in](tutorial/check-requests.md): rules for the data that clients send
+* [Keep data in a database](tutorial/database.md): PostgreSQL, without installing it
+* [Let the staff log in](tutorial/login.md): passwords, tokens and protected routes
+* [Update the board live](tutorial/live-board.md): a page that changes by itself
+* [Work in the background](tutorial/background-work.md): emails that are tried again, and a daily schedule
+* [Test it](tutorial/testing.md): real requests to the real application
+* [Get ready for real passengers](tutorial/going-live.md): limits, headers and a clean stop
 
 ## Build an API
 

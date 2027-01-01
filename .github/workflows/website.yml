@@ -1,0 +1,61 @@
+name: Website
+
+# Publishes the guides on GitHub Pages: https://kimmylps.github.io/rapidfy-js/
+# Needs Settings > Pages > Source: GitHub Actions.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - docs/**
+      - website/**
+      - benchmark/README.md
+      - CHANGELOG.md
+      - package.json
+      - src/docs/ui/**
+      - .github/workflows/website.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout code 🛎️
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Build the website 📚
+        working-directory: website
+        run: |
+          npm ci
+          npm run build
+
+      - name: Check that GitHub Pages is on
+        uses: actions/configure-pages@v6
+
+      - name: Upload the pages
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: website/dist
+
+      - name: Publish 🚀
+        id: deployment
+        uses: actions/deploy-pages@v5

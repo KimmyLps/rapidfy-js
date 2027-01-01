@@ -63,6 +63,27 @@ jobs:
       - name: Create projects and use them 🌱
         run: npm run test:new-project
 
+  # The website builds without broken links, and the tutorial does what it says.
+  website:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code 🛎️
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Build the website 📚
+        working-directory: website
+        run: |
+          npm ci
+          npm run build
+
+      - name: Follow the tutorial 🚉
+        run: npm run test:tutorial
+
   databases:
     runs-on: ubuntu-latest
     services:
@@ -128,7 +149,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [build, new-project, databases]
+    needs: [build, new-project, website, databases]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job succeeded
