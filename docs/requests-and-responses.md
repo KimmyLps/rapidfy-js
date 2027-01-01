@@ -17,7 +17,7 @@
 | `res.cookie(name, value, { maxAge, signed })`, `res.clearCookie(name)` | `maxAge` is in seconds. Cookies are `HttpOnly` and `SameSite=Lax` unless you change it |
 | `res.set(name, value)`, `res.type('json')`, `res.vary(name)` | Headers |
 
-Always pass `root` to `sendFile()` when the name comes from a client. It refuses paths outside that folder.
+Always pass `root` to `sendFile()` when the name comes from a client. It refuses paths outside that folder, and upper and lower case count on every system.
 
 ## Live updates
 

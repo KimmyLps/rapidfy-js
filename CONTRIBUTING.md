@@ -22,6 +22,7 @@ npm run dev   # Starts examples/v1 with documentation at http://localhost:3000/d
 | ------- | -------------- |
 | `npm test` | The behavior of the package |
 | `npm run test:types` | The TypeScript types in `index.d.ts` |
+| `npm run test:new-project` | Projects from `npx rapidfy-js new`: installs them, runs their tests and opens them. Works on Windows, macOS and Linux |
 | `npm run test:databases` | Real MySQL, MariaDB, PostgreSQL, MongoDB and Redis servers. They must be running. The `databases` job in [`ci-package.yml`](.github/workflows/ci-package.yml) shows which ones, and runs them for every pull request |
 
 ## Pull requests

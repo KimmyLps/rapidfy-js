@@ -172,6 +172,28 @@ describe('files', () => {
         jest.restoreAllMocks();
     });
 
+    test('a file has one address on every system', async () => {
+        const root = path.join(folder, 'spelling');
+        fs.mkdirSync(path.join(root, 'Pictures'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'Pictures/Café.txt'), 'found');
+        fs.writeFileSync(path.join(root, 'Pictures/index.html'), 'index');
+        const linked = path.join(folder, 'spelling-link');
+        fs.symlinkSync(root, linked, 'junction');
+        fs.symlinkSync(path.join(root, 'Pictures'), path.join(root, 'Linked'), 'junction');
+        for (const base of [root, linked]) {
+            const app = create();
+            app.get('/file/:name', (req, res) => res.sendFile(`Pictures/${req.params.name}`, { root: base }));
+            app.use(rapidfyJs.static(base));
+            const { fetch: request } = await start(app);
+            const status = async (url) => (await request(url)).status;
+            for (const url of ['/Pictures/Café.txt', '/Linked/Café.txt', '/Pictures/', '/Linked/', '/file/Café.txt']) expect([url, await status(url)]).toEqual([url, 200]);
+            for (const url of ['/Pictures/café.txt', '/pictures/Café.txt', '/linked/Café.txt', '/pictures', '/pictures/', '/file/café.txt',
+                '/Pictures/Café.txt.', '/Pictures/Café.txt%20', '/Pictures/Café.txt::$DATA', '/Pictures./Café.txt']) {
+                expect([url, await status(url)]).toEqual([url, 404]);
+            }
+        }
+    });
+
     test('a file that shrinks while it is read gives an error, not half an answer', async () => {
         const { json } = await files();
         const { open } = fs.promises;

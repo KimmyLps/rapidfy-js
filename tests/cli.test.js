@@ -21,6 +21,7 @@ const read = (...names) => fs.readFileSync(path.join(folder, ...names), 'utf8');
 test('creates a project that loads, and never overwrites one', () => {
     const { status, stdout } = run('new', 'My App');
     expect([status, stdout]).toEqual([0, expect.stringContaining('Created my-app')]);
+    expect(stdout).toContain('cd "My App"\n');
     const target = path.join(folder, 'My App');
     expect(JSON.parse(read('My App', 'package.json')).name).toBe('my-app');
     expect(read('My App', '.gitignore')).toContain('.env\n');

@@ -15,11 +15,16 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         node: [20, 22, 24]
+        include:
+          - { os: windows-latest, node: 20 }
+          - { os: windows-latest, node: 24 }
+          - { os: macos-latest, node: 24 }
     steps:
       - name: Checkout code 🛎️
         uses: actions/checkout@v4
@@ -38,6 +43,25 @@ jobs:
 
       - name: Check types 🧾
         run: npm run test:types
+
+  # npx rapidfy-js new, npm install, npm test and npm run dev, as a new user does it.
+  new-project:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - name: Checkout code 🛎️
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Create projects and use them 🌱
+        run: npm run test:new-project
 
   databases:
     runs-on: ubuntu-latest
@@ -104,7 +128,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [build, databases]
+    needs: [build, new-project, databases]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job succeeded

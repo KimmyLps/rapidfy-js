@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Tested on Windows and macOS as well as Linux, including new projects from `npx rapidfy-js new`.
+- `static()`, and `res.sendFile()` with `root`, find a file only by its exact name on Windows and macOS, as on Linux. Before, `/Logo.png` also found `logo.png` there and then failed on a Linux server. If an address gives 404 now, write it like the file.
+- On Windows, the error page for development shows the source of ES modules too.
+- `npx rapidfy-js new "My App"` prints a `cd` command that works for a folder with a space in its name.
+
 ## 2.4.0
 
 - `table('orders')` has the everyday queries for PostgreSQL, MySQL and MariaDB: `find`, `first`, `count`, `paginate`, `insert`, `insertMany`, `update`, `updateOne` and `delete`, with types for TypeScript.

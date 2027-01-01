@@ -1,5 +1,9 @@
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { pathToFileURL } = require('url');
 const rapidfyJs = require('..');
 const { start, stopAll } = require('./helpers');
 
@@ -222,6 +226,18 @@ describe('errors', () => {
         expect(page).not.toContain('<img');
         expect((await json('/')).body.code).toBe(500);
     });
+});
+
+test('the development page shows the source of ES modules', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'rapidfy my app '));
+    const file = path.join(folder, 'index.mjs');
+    fs.writeFileSync(file, '// first\nthrow here;\n');
+    const app = create({ devErrors: true });
+    app.get('/', () => { throw Object.assign(new Error('boom'), { stack: `Error: boom\n    at run (${pathToFileURL(file)}:2:1)` }); });
+    const { fetch: request } = await start(app);
+    const page = await (await request('/', { headers: { accept: 'text/html' } })).text();
+    fs.rmSync(folder, { recursive: true });
+    expect(page).toContain('throw here;');
 });
 
 test('close() waits for running requests and then runs the hooks in reverse', async () => {
