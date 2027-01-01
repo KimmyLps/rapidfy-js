@@ -33,3 +33,13 @@ h2 { margin: 0 0 .25rem; font-size: 1.375rem; line-height: 1.4; }
 li p { color: var(--soft); }
 a { color: var(--line); }
 a:focus-visible { outline: 3px solid var(--line); outline-offset: 3px; }
+
+/* The pages that the links in emails open. */
+form { max-width: 26rem; }
+label { display: block; margin-bottom: 1rem; font-weight: 600; }
+input, button { font: inherit; border-radius: .5rem; }
+input { display: block; width: 100%; margin-top: .375rem; padding: .625rem .75rem; border: 2px solid var(--soft); background: var(--ground); color: var(--ink); }
+button { padding: .625rem 1.25rem; border: 0; background: var(--sign); color: #ffffff; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+input:focus-visible, button:focus-visible { outline: 3px solid var(--line); outline-offset: 3px; }
+form p { margin-top: 1rem; }

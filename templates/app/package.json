@@ -8,6 +8,7 @@
     "test": "node scripts/with-database.js --test"
   },
   "dependencies": {
+    "nodemailer": "^11.4.1",
     "pg": "^8.23.1",
     "rapidfy-js": "^{{version}}",
     "redis": "^6.4.0"

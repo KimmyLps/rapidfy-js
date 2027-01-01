@@ -4,6 +4,7 @@ const fs = require('fs');
 const { createApp } = require('./app');
 const { readConfig } = require('./config');
 const database = require('./database');
+const { createMailer } = require('./mailer');
 const { connectRedis } = require('./redis');
 
 async function main() {
@@ -11,7 +12,7 @@ async function main() {
     const config = readConfig(process.env);
 
     const redis = config.redisUrl ? await connectRedis(config.redisUrl) : null;
-    const app = createApp({ config, redis });
+    const app = createApp({ config, redis, mailer: createMailer(config) });
     app.onStart(() => database.connect(config));
     app.onClose(() => database.disconnect());
     if (redis) app.onClose(() => redis.close());
@@ -19,6 +20,9 @@ async function main() {
 
     if (config.isProduction && !redis) {
         app.log.warn('REDIS_URL is not set: logins end when this server stops, and other servers do not know them');
+    }
+    if (config.isProduction && !config.smtpUrl) {
+        app.log.warn('SMTP_URL is not set: nobody can confirm an email address or reset a password');
     }
     app.listen(config.port, () => {
         app.log.info(`Open http://localhost:${config.port}${config.docs ? ' or the API documentation at /docs' : ''}`);

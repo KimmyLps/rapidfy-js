@@ -49,7 +49,7 @@ npm install
 npm run dev
 ```
 
-The project is ready to build on: login, PostgreSQL with migrations, checked settings, health checks, tests, Docker and CI. You need no database to start, because `npm run dev` brings one. [What is in it](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md)
+The project is ready to build on: login, emails to confirm an address or reset a password, PostgreSQL with migrations, checked settings, health checks, tests, Docker and CI. You need no database to start, because `npm run dev` brings one. [What is in it](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md)
 
 ```
 my-app/
@@ -58,7 +58,7 @@ my-app/
     app.js           Middleware, and one line for each module
     config.js        Reads and checks the environment variables
     modules/
-      accounts/      Register, log in, refresh, log out
+      accounts/      Register, log in, confirm the email address, reset the password
       notes/         An example to copy: routes, and the SQL behind them
   migrations/        Changes to the tables
   tests/             Send real requests to the application
