@@ -21,6 +21,7 @@
   "scripts": {
     "dev": "node --watch examples/v1/index.js",
     "test": "jest",
+    "test:new-project": "node scripts/check-new-project.js",
     "test:databases": "node --test tests/databases.live.js",
     "test:types": "tsc -p tests/types"
   },
