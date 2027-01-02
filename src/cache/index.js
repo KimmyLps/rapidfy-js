@@ -61,7 +61,7 @@ function createScope(user) {
             if (id === undefined || id === null) throw new Error("cache.route() finds no 'sub' or 'id' in req.user. Pass the option `user: (req) => ...`");
             return ['user', String(id)];
         }
-        return req.user || req.headers.authorization || req.headers.cookie ? null : ['visitor'];
+        return req.user || req.apiKey || req.headers['x-api-key'] || req.headers.authorization || req.headers.cookie ? null : ['visitor'];
     };
 }
 

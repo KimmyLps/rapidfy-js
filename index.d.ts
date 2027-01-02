@@ -169,6 +169,10 @@ declare namespace rapidfyJs {
         signal: AbortSignal;
         /** The key of a request that idempotency() protects. */
         idempotencyKey?: string;
+        /** What find() of apiKeys() has returned for the key of this request. */
+        apiKey?: any;
+        /** Set by receiveWebhook(). Keep the id, because the same webhook can come again. */
+        webhook?: { id: string | null; timestamp: Date | null };
         /** Room for your own middleware, e.g. req.user. */
         [key: string]: any;
 
@@ -991,9 +995,85 @@ declare namespace rapidfyJs {
         /** Time to enter the code after the password; '5m' by default. */
         challengeExpiresIn?: number | string;
     }): TwoFactor;
+    export interface ApiKeys {
+        /** Show the key once. Store the hash, and the start to recognize the key in a list. */
+        create(): { key: string; hash: string; start: string };
+        /** The hash to store and to look for. */
+        hash(key: string): string;
+        /** Answers 401 without a key. Sets req.apiKey. */
+        readonly requireKey: Handler;
+        /** Also answers 403 unless the key has the scope. `or` is for requests without a key, such as auth.requireLogin. */
+        requireScope(scope: string | ((req: Request) => string), options?: { or?: Handler }): Handler;
+    }
+    /** Lets other systems call the application with a key in a header. */
+    export function apiKeys(options: {
+        /** Looks for the hash in your database. The result becomes req.apiKey; without one, the key is refused. */
+        find(hash: string, req: Request): Awaitable<{ scopes?: readonly string[]; expiresAt?: Date | string | number | null; [key: string]: any } | null | undefined>;
+        /** Begins every key; 'key' by default. */
+        prefix?: string;
+        /** 'X-API-Key' by default. */
+        header?: string;
+    }): ApiKeys;
     export function hashPassword(password: string): Promise<string>;
     /** Pass undefined as the hash when the user does not exist; the answer is false. */
     export function verifyPassword(password: string, hash: string | null | undefined): Promise<boolean>;
+
+    // ------------------------------------------------------------ Webhooks
+
+    /** How a service signs its webhooks, with HMAC SHA-256. */
+    export interface WebhookProvider {
+        encoding: 'hex' | 'base64';
+        read(req: Request): {
+            id?: string | null;
+            /** In seconds. */
+            timestamp?: string;
+            /** What is signed in front of the body. */
+            prefix?: string;
+            signatures: string[];
+        } | null;
+        /** Turns the secret into the key. By default, the text itself is the key. */
+        toKey?(secret: string): string | Buffer;
+        /** The service sends no time, so old webhooks cannot be refused. */
+        hasNoTimestamp?: boolean;
+        /** The id is the field `id` of the body. */
+        hasIdInBody?: boolean;
+    }
+    type WebhookSecret = string | readonly string[];
+    /** Middleware that only lets webhooks through that the service has signed. Sets req.webhook. */
+    export function receiveWebhook(options: {
+        /** With a function, each shop can have its own. Without a result, the request is refused. */
+        secret: WebhookSecret | ((req: Request) => Awaitable<WebhookSecret | null | undefined>);
+        /** 'standard' by default: https://www.standardwebhooks.com */
+        provider?: 'standard' | 'stripe' | 'omise' | 'github' | WebhookProvider;
+        /** How old a webhook can be; '5m' by default. */
+        tolerance?: number | string;
+        limit?: Size;
+    }): Handler;
+    /** What send() throws if the webhook did not arrive. */
+    export interface WebhookError extends Error {
+        name: 'WebhookError';
+        /** Missing if there was no answer. */
+        answerStatus?: number;
+        /** `false` if there is no point in trying again. Jobs understand it. */
+        retry?: false;
+    }
+    export interface Webhooks {
+        /** The secret for one receiver. It is always the same for the same name, so there is no need to store it. */
+        secretOf(name: string): string;
+        /** What is wrong with an address, or null. */
+        checkUrl(url: string): string | null;
+        /** Sends once. Throws a WebhookError unless the status is from 200 to 299. Use the same id when you try again. */
+        send(webhook: { url: string; id: string; secret: WebhookSecret; body: unknown; signal?: AbortSignal }): Promise<{ status: number; duration: number }>;
+    }
+    /** Signs and sends webhooks. */
+    export function webhooks(options?: {
+        /** For secretOf(). At least 32 bytes. */
+        secret?: string | Buffer;
+        /** Milliseconds for one request; 10 seconds by default. */
+        timeout?: number;
+        /** Also send to private addresses and without HTTPS. Only for development. */
+        allowLocal?: boolean;
+    }): Webhooks;
 
     // ------------------------------------------------------------ Validation set-up
 

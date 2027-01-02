@@ -10,7 +10,7 @@ const { createApp } = require('../src/app');
 const { readConfig } = require('../src/config');
 const database = require('../src/database');
 
-/** Starts the application on a free port. call(method, path, { body, token, cookie }) sends a request. A body is JSON, or a form with files. */
+/** Starts the application on a free port. call(method, path, { body, token, cookie, key }) sends a request. A body is JSON, or a form with files. */
 async function startApp(env = {}) {
     const filesFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'files-'));
     const config = readConfig({
@@ -19,6 +19,7 @@ async function startApp(env = {}) {
         DATABASE_PREPARE: process.env.DATABASE_PREPARE,
         JWT_SECRET: 'only-for-tests-only-for-tests-only-for-tests',
         TWO_FACTOR_SECRET: 'another-one-for-tests-another-one-for-tests',
+        WEBHOOK_SECRET: 'a-third-one-for-tests-a-third-one-for-tests',
         FILES_FOLDER: filesFolder,
         LOG_LEVEL: 'silent',
         RATE_LIMIT: '100000',
@@ -34,12 +35,13 @@ async function startApp(env = {}) {
 
     const url = `http://127.0.0.1:${server.address().port}`;
 
-    async function call(method, address, { body, token, cookie } = {}) {
+    async function call(method, address, { body, token, cookie, key } = {}) {
         const isForm = body instanceof FormData;
         const response = await fetch(url + address, {
             method,
             headers: {
                 ...(body && !isForm && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }), ...(cookie && { Cookie: cookie }),
+                ...(key && { 'X-API-Key': key }),
             },
             body: body && !isForm ? JSON.stringify(body) : body,
         });

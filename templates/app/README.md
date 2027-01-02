@@ -1,6 +1,6 @@
 # {{name}}
 
-An API built with [RapidfyJS](https://github.com/KimmyLps/rapidfy-js), with login (also with Google and GitHub, and in two steps), emails, file uploads, PostgreSQL and tests.
+An API built with [RapidfyJS](https://github.com/KimmyLps/rapidfy-js), with login (also with Google and GitHub, and in two steps), emails, file uploads, API keys, webhooks, PostgreSQL and tests.
 
 ```bash
 npm install
@@ -34,6 +34,8 @@ src/
     social-login/  Log in with Google and GitHub
     two-factor/    Two-step login with codes from an app
     files/         Uploads, private or public
+    api-keys/      Keys for other systems that call the API
+    webhooks/      Tells other systems what has happened
     notes/         An example with an owner for each entry
 migrations/        Changes to the tables, in order
 public/            Files for the browser
@@ -96,9 +98,17 @@ Keep a copy of `TWO_FACTOR_SECRET` in a safe place: without it, the codes of all
 
 `POST /api/files` takes a form with a `file`, and only its owner can open it again. With `isPublic=true`, everyone can open it, and still only the owner can change or delete it. Pictures that several admins manage, such as those of products, [belong to the product](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/shared-pictures.md) and not to a user. Without settings, the files are in the folder `.files`. For several servers, or a host that empties its disk, keep them in a bucket of Amazon S3, Cloudflare R2 or another service with the same API: set the `S3_` variables in `.env`. `npm test` always uses a folder. [Where to get the keys, and large files](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md#uploaded-files)
 
+## API keys and webhooks
+
+Users create keys at `POST /api/api-keys`, and other systems send them in the header `X-API-Key`. A key opens the routes that have `access.allow()`, such as those for notes, and nothing else.
+
+With `POST /api/webhooks`, users add an address that hears about events. Each request has a signature, and is sent again if the receiver fails. Your modules tell them with `webhooks.emit()`. [How to use both in a module, and all routes](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md#api-keys-and-webhooks)
+
+Keep `WEBHOOK_SECRET`: after a change, every receiver needs a new secret. If a shop has several admins, its keys and webhooks should [belong to the shop](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/shops.md). To receive webhooks, such as those of a payment service, [check their signature](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/webhooks.md#receive-webhooks).
+
 ## Go to production
 
-`.env.example` explains every setting. Set `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `TWO_FACTOR_SECRET` and, unless logins may end with every restart, `REDIS_URL`. For uploaded files, set the `S3_` variables. To send emails, set `SMTP_URL`, `MAIL_FROM` and `APP_URL`; every email service shows its SMTP settings. Then run `npm ci --omit=dev` and `npm start`.
+`.env.example` explains every setting. Set `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `TWO_FACTOR_SECRET`, `WEBHOOK_SECRET` and, unless logins may end with every restart, `REDIS_URL`. For uploaded files, set the `S3_` variables. To send emails, set `SMTP_URL`, `MAIL_FROM` and `APP_URL`; every email service shows its SMTP settings. Then run `npm ci --omit=dev` and `npm start`.
 
 Or start everything with Docker. It takes the secrets from `.env`:
 

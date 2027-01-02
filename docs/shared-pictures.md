@@ -11,7 +11,7 @@ So give the products routes of their own, and keep the picture as a part of the 
 | Goes away | When the owner deletes it | With the product, or when another one replaces it |
 | Counts for the 500 MB of a user | Yes | No |
 
-This guide adds them to a project from `npx rapidfy-js new`.
+This guide adds them to a project from `npx rapidfy-js new`. For a marketplace, where every shop has its own admins, see [Shops with several admins](shops.md).
 
 ## Say who the admins are
 
@@ -27,7 +27,7 @@ ADMIN_EMAILS=kim@example.com,ann@example.com
 
 There is no `user_id`, because a product belongs to the shop. Use the next free number in `migrations`:
 
-```sql title="migrations/006_products.sql"
+```sql title="migrations/008_products.sql"
 CREATE TABLE products (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     name text NOT NULL,

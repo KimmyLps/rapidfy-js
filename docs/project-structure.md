@@ -21,6 +21,8 @@ my-app/
       social-login/  Log in with Google and GitHub
       two-factor/    Two-step login with codes from an app
       files/         Uploads, private or public
+      api-keys/      Keys for other systems that call the API
+      webhooks/      Tells other systems what has happened
       notes/         An example with an owner for each entry
   migrations/        Changes to the tables, in order
   public/            Files for the browser
@@ -51,7 +53,7 @@ npm test
 | --- | --- |
 | `src/modules/orders/orders.routes.js` | Routes to list, add, show, change and delete orders, with a rule for each field |
 | `src/modules/orders/orders.store.js` | The queries. Every user reaches only their own orders |
-| `migrations/006_orders.sql` | The table, with the next free number |
+| `migrations/008_orders.sql` | The table, with the next free number |
 | `tests/orders.test.js` | Tests for all routes |
 
 It also adds the routes to `src/app.js`, so they are at `/api/orders` and in the documentation. The files are yours: change what you need. If a file, a table or a name exists already, the command says so and changes nothing.
@@ -232,9 +234,48 @@ To add this to a project from before, create a new one next to it and copy `src/
 
 Use public files for what belongs to one user, such as a profile picture: `<img src="/api/files/<id>/content">`. What belongs to the whole application should not depend on who uploaded it. [Products with several admins](shared-pictures.md) shows how every admin can replace and delete the picture of a product.
 
+## API keys and webhooks
+
+Other systems can call your API with a key, and hear about events without asking again and again. Users manage both themselves:
+
+| Route | |
+| --- | --- |
+| `GET /api/api-keys` | Lists the keys of the user, and when each was last used |
+| `POST /api/api-keys` | Creates one with a `name`, `scopes` and, if it should end, `expiresInDays`. Only this answer has the key |
+| `DELETE /api/api-keys/:id` | Stops it at once |
+| `GET`, `POST /api/webhooks` | Lists webhooks, or adds one with a `url` and `events`. Only the answer to `POST` has the secret for the signature |
+| `PATCH`, `DELETE /api/webhooks/:id` | Changes one, turns it off and on with `isActive`, or deletes it |
+| `POST /api/webhooks/:id/secret` | Replaces the secret |
+| `POST /api/webhooks/:id/test` | Sends a test |
+| `GET /api/webhooks/:id/deliveries` | What was sent in the last 30 days, with the answer of the receiver |
+| `POST /api/webhooks/:id/deliveries/:deliveryId/repeat` | Sends it again |
+
+The notes show how a module uses them. In the routes, `access.allow()` takes the place of `auth.requireLogin`, and `emit()` tells the webhooks of the owner:
+
+```javascript
+router.use(access.allow('notes'));   // A login, or a key with notes:read for GET and notes:write for the rest
+
+const note = await notes.create(req.user.sub, req.valid.body);
+await webhooks.emit({ userId: req.user.sub }, 'note.created', note);
+```
+
+Add the scopes of your module to `SCOPES` in `src/modules/api-keys/access.js`, its events to `EVENTS` in `src/modules/webhooks/webhooks.sender.js`, and pass `access` and `webhooks` to its routes in `src/app.js`.
+
+* A webhook that fails is sent again after 1 minute, then after 5 and 30 minutes, 2, 5, 12 and 24 hours. If nothing has arrived until then, the webhook is turned off. The owner sees that in the list, but gets no email.
+* What has to be sent is in the database, so it survives a restart, also without Redis. If a server stops in the middle, another one sends the webhook after about two minutes. So it can arrive twice, with the same id.
+* If an event must not get lost, save it together with the change: `emit(owner, type, data, { tx })` in a [`transaction()`](databases.md). [An example](shops.md)
+* In production, webhooks only go to public addresses with HTTPS. During development, they also go to `http://localhost`.
+* The secrets come from `WEBHOOK_SECRET`, and are not in the database. If you change it, every receiver needs a new one.
+* A new password does not stop the keys of the user.
+* To receive webhooks of a payment service, add a route with [`receiveWebhook()`](webhooks.md#receive-webhooks). `src/app.js` already keeps the body that it needs.
+
+Keys and webhooks can also belong to a shop, so that all of its admins manage them: [Shops with several admins](shops.md).
+
+To add this to a project from before, create a new one next to it and copy `src/modules/api-keys`, `src/modules/webhooks`, their two tests, `006_api_keys.sql` and `007_webhooks.sql`, with the next free numbers. Add a `WEBHOOK_SECRET` to `.env`, and compare `app.js`, `config.js`, `compose.yaml`, `notes.routes.js` and `tests/helpers.js`.
+
 ## Before the first users
 
-* Create new values for `JWT_SECRET`, `TWO_FACTOR_SECRET` and the database password on the server. `.env.example` explains every setting.
+* Create new values for `JWT_SECRET`, `TWO_FACTOR_SECRET`, `WEBHOOK_SECRET` and the database password on the server. `.env.example` explains every setting.
 * Set `SMTP_URL`, `MAIL_FROM` and `APP_URL`. Without a mail server, the server sends no emails and says so when it starts.
 * Set `REDIS_URL`. Without it, logins end when the server restarts, and several servers do not share them.
 * Put a proxy with HTTPS in front, and set `TRUST_PROXY=1`, so that rate limits see the address of the visitor: [Going to production](production.md).

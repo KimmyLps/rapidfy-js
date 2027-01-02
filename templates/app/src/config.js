@@ -46,6 +46,7 @@ function readConfig(env) {
         redisUrl: env.REDIS_URL || null,
         jwtSecret: required('JWT_SECRET', 'Create one: node -p "crypto.randomBytes(32).toString(\'hex\')"'),
         twoFactorSecret: required('TWO_FACTOR_SECRET', 'Create one like JWT_SECRET, and never change it: without it, nobody can log in with a code from an app.'),
+        webhookSecret: required('WEBHOOK_SECRET', 'Create one like JWT_SECRET, and never change it: the secrets of all webhooks come from it.'),
         smtpUrl: url('SMTP_URL', ['smtp:', 'smtps:'], null),
         mailFrom: env.MAIL_FROM || null,
         appUrl: url('APP_URL', ['http:', 'https:'], `http://localhost:${env.PORT || 3000}`).replace(/\/+$/, ''),
@@ -59,7 +60,7 @@ function readConfig(env) {
         rateLimit: number('RATE_LIMIT', 300, 1),
         loginRateLimit: number('LOGIN_RATE_LIMIT', 10, 1),
     };
-    for (const [name, secret] of [['JWT_SECRET', config.jwtSecret], ['TWO_FACTOR_SECRET', config.twoFactorSecret]]) {
+    for (const [name, secret] of [['JWT_SECRET', config.jwtSecret], ['TWO_FACTOR_SECRET', config.twoFactorSecret], ['WEBHOOK_SECRET', config.webhookSecret]]) {
         if (secret && Buffer.byteLength(secret) < 32) problems.push(`${name} is too short. It needs at least 32 bytes.`);
     }
     if (config.smtpUrl) required('MAIL_FROM', 'It is the sender of the emails, such as no-reply@example.com.');

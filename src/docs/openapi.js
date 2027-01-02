@@ -194,27 +194,37 @@ function describeRoute({ method, path, options, pipeline }) {
 }
 
 /**
- * Chooses the scheme that describes the token of auth().
+ * Chooses the scheme that describes a way in.
  * @param {object} schemes - What the application has declared.
- * @param {'bearer'|'custom'} login - 'custom' if the option `getToken` reads the token from another place.
+ * @param {'bearer'|'custom'|{ header: string }} login - 'custom' if the option `getToken` of auth() reads the token from
+ *   another place, and an object for a key in a header.
+ * @returns {[string, object]} The name, and the scheme to declare if there is none with this name.
  */
 function findLoginScheme(schemes, login) {
     const names = Object.keys(schemes);
+    if (login.header) {
+        const isSame = (name) => schemes[name].type === 'apiKey' && schemes[name].in === 'header' && String(schemes[name].name).toLowerCase() === login.header.toLowerCase();
+        return [names.find(isSame) || 'apiKeyAuth', { type: 'apiKey', in: 'header', name: login.header }];
+    }
     const bearer = names.find((name) => schemes[name].type === 'http' && String(schemes[name].scheme).toLowerCase() === 'bearer');
-    return bearer || (login === 'custom' && names.length === 1 ? names[0] : null);
+    const only = login === 'custom' && names.length === 1 ? names[0] : null;
+    return [bearer || only || 'bearerAuth', { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' }];
 }
 
 /** Adds `security` to the routes behind a login, unless the application describes it itself. */
 function addLogins(spec, logins) {
     if (Array.isArray(spec.security) && spec.security.length > 0) return;
+    const { components } = spec;
+    const declared = components.securitySchemes || {}; // Not those that were added for another route.
     for (const { template, method, login } of logins) {
         const operation = spec.paths[template] && spec.paths[template][method];
         if (!operation || operation.security !== undefined) continue;
-        const { components } = spec;
-        const schemes = components.securitySchemes || {};
-        const name = findLoginScheme(schemes, login) || 'bearerAuth';
-        if (!schemes[name]) components.securitySchemes = { ...schemes, [name]: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } };
-        operation.security = [{ [name]: [] }];
+        operation.security = [].concat(login).map((way) => {
+            const [name, scheme] = findLoginScheme(declared, way);
+            const known = components.securitySchemes || {};
+            if (!known[name]) components.securitySchemes = { ...known, [name]: scheme };
+            return { [name]: [] };
+        });
     }
 }
 

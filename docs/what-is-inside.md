@@ -12,6 +12,7 @@ RapidfyJS has four dependencies. Each one reads a format that is easy to get wro
 | JWT, refresh tokens, signed cookies | Own code with HMAC SHA-256 from `node:crypto`. Signatures are compared with `timingSafeEqual` |
 | Login with Google and GitHub | Own code with `fetch()`: the authorization code flow of OAuth 2.0 with PKCE |
 | Two-step login | Own code for the codes (TOTP, RFC 6238) and the QR code. The keys are encrypted with AES-256-GCM from `node:crypto` |
+| API keys and webhooks | Own code with SHA-256 and HMAC from `node:crypto`. Sent webhooks follow [Standard Webhooks](https://www.standardwebhooks.com) |
 | Passwords | scrypt from `node:crypto`, with settings that OWASP recommends |
 | Routing, validation, CORS, rate limits, static files, cache, jobs, idempotency | Own code |
 | Traces and metrics | Own code. It sends the OTLP and Prometheus formats, without the OpenTelemetry SDK |
@@ -25,6 +26,8 @@ RapidfyJS has four dependencies. Each one reads a format that is easy to get wro
 | Stolen refresh tokens | Each one works once. If an old one comes back later than 10 seconds after its use, the session ends |
 | Links that log a visitor in to the account of someone else, through Google or GitHub | `oauth()` accepts an answer only in the browser where the login started |
 | Paths such as `../secret.txt`, also when encoded | `static()` never leaves its folder, and skips names that start with a dot. `res.sendFile()` does the same when you pass `root` |
+| Webhooks that somebody else sends, or sends again later | `receiveWebhook()` checks the signature, and refuses what is older than 5 minutes |
+| Addresses for webhooks that lead into your network | `webhooks()` only connects to public addresses, checks them for every request, and follows no redirects |
 | Very large bodies | Body parsers stop at 1 MB, also counted after unpacking |
 | Very large uploads | `formData()` accepts one file of up to 5 MB, and stores it under a random name |
 | Uploaded pages with scripts | `send()` of [`diskFiles()` and `s3Files()`](file-uploads.md#keep-the-files) makes files a download, and shows only types that cannot contain scripts |

@@ -7,9 +7,9 @@ const params = { id: 'required|uuid' };
 const text = 'required|string|max:5000';
 
 /** Example module. "npx rapidfy-js add" creates one like it for your own data. */
-function noteRoutes({ auth }) {
+function noteRoutes({ access, webhooks }) {
     const router = rapidfyJs.Router({ prefix: '/notes', tags: ['Notes'] });
-    router.use(auth.requireLogin);
+    router.use(access.allow('notes')); // A login, or an API key with the scope notes:read or notes:write.
 
     router.get('/', {
         summary: 'List my notes',
@@ -25,7 +25,9 @@ function noteRoutes({ auth }) {
         schema: { body: { text } },
         responses: { 201: 'The new note' },
     }, async (req, res) => {
-        res.status(201).json({ data: await notes.create(req.user.sub, req.valid.body) });
+        const data = await notes.create(req.user.sub, req.valid.body);
+        await webhooks.emit({ userId: req.user.sub }, 'note.created', data);
+        res.status(201).json({ data });
     });
 
     router.get('/:id', {
@@ -41,7 +43,9 @@ function noteRoutes({ auth }) {
         schema: { params, body: { text } },
         responses: { 404: 'No note of yours has this id' },
     }, async (req, res) => {
-        res.json({ data: found(await notes.update(req.user.sub, req.valid.params.id, req.valid.body)) });
+        const data = found(await notes.update(req.user.sub, req.valid.params.id, req.valid.body));
+        await webhooks.emit({ userId: req.user.sub }, 'note.updated', data);
+        res.json({ data });
     });
 
     router.delete('/:id', {
@@ -50,6 +54,7 @@ function noteRoutes({ auth }) {
         responses: { 204: 'Deleted', 404: 'No note of yours has this id' },
     }, async (req, res) => {
         found(await notes.remove(req.user.sub, req.valid.params.id));
+        await webhooks.emit({ userId: req.user.sub }, 'note.deleted', { id: req.valid.params.id });
         res.sendStatus(204);
     });
 

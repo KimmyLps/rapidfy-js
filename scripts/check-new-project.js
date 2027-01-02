@@ -105,25 +105,34 @@ async function checkRestart(file, { call, waitUntil }) {
     await waitUntil('restarted after a change', async () => (await call('GET', '/openapi.json')).text.includes('Changed title'));
 }
 
-/** Does what docs/shared-pictures.md says. */
-function addProducts(folder) {
-    const guide = fs.readFileSync(path.join(__dirname, '../docs/shared-pictures.md'), 'utf8').replaceAll('\r\n', '\n');
-    const blocks = [...guide.matchAll(/^```\w+ title="([^"]+)"\n([^]*?)^```$/gm)];
-    assert.equal(blocks.length, 4);
-    for (const [, file, code] of blocks) {
-        const target = path.join(folder, file.replace('006_', '900_')); // The order module has taken the next number.
+/** Does what a guide in docs says: saves its files, and adds its lines to src/app.js and to the lists of other modules. */
+function followGuide(folder, name, number) {
+    const guide = fs.readFileSync(path.join(__dirname, '../docs', name), 'utf8').replaceAll('\r\n', '\n');
+    const change = (file, edit) => {
+        const source = fs.readFileSync(path.join(folder, file), 'utf8');
+        const changed = edit(source);
+        assert.notEqual(changed, source, file);
+        fs.writeFileSync(path.join(folder, file), changed);
+    };
+    const files = [...guide.matchAll(/^```\w+ title="([^"]+)"\n([^]*?)^```$/gm)];
+    assert.ok(files.length >= 4);
+    for (const [, file, code] of files) {
+        const target = path.join(folder, file.replace(/\/\d+_/, `/${number}_`)); // The order module has taken the next number.
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, code);
     }
-    const [, load, use] = guide.match(/next to the others:\n\n```javascript\n(.+)\n\n(.+)\n```/);
-    const app = path.join(folder, 'src/app.js');
-    const source = fs.readFileSync(app, 'utf8');
-    fs.writeFileSync(app, source.replace("const { createLimiter }", `${load}\n$&`).replace('    if (config.docs)', `    ${use}\n\n$&`));
+    for (const [line, list] of guide.matchAll(/^const (SCOPES|EVENTS) = .+$/gm)) {
+        change(list === 'SCOPES' ? 'src/modules/api-keys/access.js' : 'src/modules/webhooks/webhooks.sender.js', (source) => source.replace(new RegExp(`^const ${list} = .+$`, 'm'), () => line));
+    }
+    const [, load, use] = guide.match(/next to the others[^`]*\n\n```javascript\n([^]+?)\n\n([^]+?)\n```/);
+    change('src/app.js', (source) => source.replace('const { createLimiter }', (line) => `${load}\n${line}`)
+        .replace('    if (config.docs)', (line) => `${use.replace(/^/gm, '    ')}\n\n${line}`));
 }
 
 async function checkApp(folder) {
     await run(folder, ['exec', '--', 'rapidfy-js', 'add', 'order-items', 'title:string', 'price:integer', 'paid:boolean', 'dueDate:date', 'note:text:optional']);
-    addProducts(folder);
+    followGuide(folder, 'shared-pictures.md', 900);
+    followGuide(folder, 'shops.md', 901);
     await run(folder, ['test']);
     const account = { name: 'Kim', email: 'kim@example.com', password: 'correct horse' };
     const newPassword = 'another horse';

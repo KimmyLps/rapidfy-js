@@ -6,11 +6,15 @@ const { createAuth, createTwoFactor } = require('./auth');
 const { healthRoutes } = require('./health');
 const { createJobs } = require('./jobs');
 const { accountRoutes } = require('./modules/accounts/accounts.routes');
+const { createAccess } = require('./modules/api-keys/access');
+const { apiKeyRoutes } = require('./modules/api-keys/api-keys.routes');
 const { fileRoutes } = require('./modules/files/files.routes');
 const { noteRoutes } = require('./modules/notes/notes.routes');
 const { socialLoginRoutes } = require('./modules/social-login/social-login.routes');
 const { createLogIn } = require('./modules/two-factor/log-in');
 const { twoFactorRoutes } = require('./modules/two-factor/two-factor.routes');
+const { webhookRoutes } = require('./modules/webhooks/webhooks.routes');
+const { createWebhooks } = require('./modules/webhooks/webhooks.sender');
 const { createLimiter } = require('./rate-limit');
 const { createStorage } = require('./storage');
 
@@ -26,6 +30,8 @@ function createApp({ config, mailer, redis = null }) {
     const storage = createStorage(config);
     const jobs = createJobs(redis);
     app.register(jobs); // Runs them while the application runs.
+    const access = createAccess({ auth });
+    const webhooks = createWebhooks({ jobs, config });
 
     // Runs for every request, in this order.
     app.use(rapidfyJs.requestId());
@@ -34,7 +40,7 @@ function createApp({ config, mailer, redis = null }) {
     if (config.corsOrigins.length > 0) app.use(rapidfyJs.cors({ origin: config.corsOrigins }));
     app.use(limit('all', config.rateLimit, { skip: isHealthCheck }));
     app.use(rapidfyJs.compress());
-    app.use(rapidfyJs.json({ limit: '100kb' }));
+    app.use(rapidfyJs.json({ limit: '100kb', rawBody: true }));
     app.use(rapidfyJs.static(path.join(__dirname, '../public')));
 
     // One line for each module. Its routes appear in the documentation by themselves.
@@ -43,7 +49,9 @@ function createApp({ config, mailer, redis = null }) {
     app.use('/api', socialLoginRoutes({ auth, logIn, limit, jobs, mailer, config }));
     app.use('/api', twoFactorRoutes({ auth, twoFactor, limit, jobs, mailer, config }));
     app.use('/api', fileRoutes({ auth, limit, storage }));
-    app.use('/api', noteRoutes({ auth }));
+    app.use('/api', apiKeyRoutes({ auth, access }));
+    app.use('/api', webhookRoutes({ auth, limit, webhooks }));
+    app.use('/api', noteRoutes({ access, webhooks }));
 
     if (config.docs) app.docs({ info: { title: '{{name}}', version: '1.0.0' } });
     return app;

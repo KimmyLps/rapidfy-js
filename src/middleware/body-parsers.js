@@ -114,6 +114,7 @@ function parseXml(buffer) {
 
 module.exports = {
     parseJson,
+    readBody,
     /** Parse JSON body. @param {object} [options] - { limit: '1mb', rawBody: false, type: RegExp } */
     json: createParser(/^application\/(.+\+)?json$/, parseJson, 'Invalid JSON format'),
     /** Parse URL-encoded body. */

@@ -1,5 +1,5 @@
 # The server as in production, with PostgreSQL and Redis: docker compose up --build
-# Compose reads JWT_SECRET, TWO_FACTOR_SECRET and POSTGRES_PASSWORD from .env.
+# Compose reads JWT_SECRET, TWO_FACTOR_SECRET, WEBHOOK_SECRET and POSTGRES_PASSWORD from .env.
 services:
   app:
     build: .
@@ -11,6 +11,7 @@ services:
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:?Set it in .env}
       TWO_FACTOR_SECRET: ${TWO_FACTOR_SECRET:?Set it in .env}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?Set it in .env}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
       APP_URL: ${APP_URL:-}
