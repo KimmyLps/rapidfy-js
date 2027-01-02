@@ -60,10 +60,16 @@ my-app/
     config.js        Reads and checks the environment variables
     modules/
       accounts/      Register, log in, confirm the email address, reset the password
-      notes/         An example to copy: routes, and the SQL behind them
+      notes/         An example: routes, and the SQL behind them
   migrations/        Changes to the tables
   tests/             Send real requests to the application
   Dockerfile, compose.yaml, .github/workflows/ci.yml
+```
+
+Add a module of your own, with routes, rules, a table and tests:
+
+```bash
+npx rapidfy-js add orders title:string price:integer note:text:optional
 ```
 
 For a small project without a database, use `npx rapidfy-js new my-app --minimal`.

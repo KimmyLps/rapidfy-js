@@ -71,3 +71,83 @@ test('unknown commands explain the usage', () => {
     const { status, stderr } = run('nwe');
     expect([status, stderr]).toEqual([1, expect.stringContaining('rapidfy-js new')]);
 });
+
+describe('add', () => {
+    const add = (project, ...args) => spawnSync(process.execPath, [cli, 'add', ...args], { cwd: path.join(folder, project), encoding: 'utf8' });
+    const filesOf = (project) => fs.readdirSync(path.join(folder, project), { recursive: true }).filter((file) => !file.includes('node_modules')).sort();
+    beforeAll(() => {
+        run('new', 'shop');
+        linkPackage(path.join(folder, 'shop'));
+        // For the days of a date column.
+        fs.symlinkSync(path.join(__dirname, '../node_modules/pg'), path.join(folder, 'shop/node_modules/pg'), 'junction');
+    });
+
+    test('creates a module that loads, and one after the other', () => {
+        const { status, stdout } = add('shop', 'orderItems', 'title:string', 'due-date:date:optional', 'order:integer');
+        expect([status, stdout]).toEqual([0, expect.stringContaining('src/modules/order-items/order-items.routes.js')]);
+        expect(add('shop', 'categories').status).toBe(0);
+
+        const table = read('shop', 'migrations/003_order_items.sql');
+        expect(table).toContain('    title text NOT NULL,\n    due_date date,\n    "order" integer NOT NULL,\n');
+        expect(read('shop', 'migrations/004_categories.sql')).toContain('    name text NOT NULL,\n');
+        const check = `
+            const { createApp } = require('./src/app');
+            const { readConfig } = require('./src/config');
+            const app = createApp({ config: readConfig({ JWT_SECRET: 'x'.repeat(32), DATABASE_URL: 'postgres://localhost/test' }) });
+            console.log(app.routes().map((route) => route.method + ' ' + route.path).join());`;
+        const loaded = spawnSync(process.execPath, ['-e', check], { cwd: path.join(folder, 'shop'), encoding: 'utf8' });
+        expect(loaded.stderr).toBe('');
+        expect(loaded.stdout).toContain('PATCH /api/order-items/:id');
+        expect(loaded.stdout).toContain('DELETE /api/categories/:id');
+        for (const name of ['order-items', 'categories']) {
+            expect(spawnSync(process.execPath, ['--check', `tests/${name}.test.js`], { cwd: path.join(folder, 'shop'), encoding: 'utf8' }).stderr).toBe('');
+        }
+    });
+
+    test.each([
+        [['notes'], 'already has a table notes, from migrations/001_users_and_notes.sql'],
+        [['note'], 'already has noteRoutes'],
+        [['migrations'], 'already has a table migrations'],
+        [['../evil'], 'cannot be the name of a module'],
+        [['สินค้า'], 'cannot be the name of a module'],
+        [['things', 'price:money'], 'with one of these types: string, text'],
+        [['things', 'price:toString'], 'is not a field'],
+        [['things', 'a b;c'], 'cannot be the name of a field'],
+        [['things', 'userId:uuid'], "'userId' is there already"],
+        [['things', 'dueDate:date', 'due_date:date'], "'dueDate' is there twice"],
+        [['things', '--force'], "Unknown option '--force'"],
+        [[], 'Name the module'],
+    ])('%j changes nothing and says why', (args, message) => {
+        const before = [filesOf('shop'), read('shop', 'src/app.js')];
+        const { status, stderr } = add('shop', ...args);
+        expect([status, stderr]).toEqual([1, expect.stringContaining(message)]);
+        expect([filesOf('shop'), read('shop', 'src/app.js')]).toEqual(before);
+    });
+
+    test('never overwrites a file', () => {
+        fs.writeFileSync(path.join(folder, 'shop/tests/things.test.js'), '// Mine');
+        expect(add('shop', 'things').stderr).toContain('tests/things.test.js already exists');
+        expect(read('shop', 'tests/things.test.js')).toBe('// Mine');
+        expect(fs.existsSync(path.join(folder, 'shop/src/modules/things'))).toBe(false);
+    });
+
+    test('needs a project with modules', () => {
+        run('new', 'tiny', '--minimal');
+        expect(add('tiny', 'orders').stderr).toContain('Projects with --minimal have no modules');
+    });
+
+    test('keeps the line ends of Windows, and says what to add to an app.js that was rewritten', () => {
+        run('new', 'other');
+        const app = path.join(folder, 'other/src/app.js');
+        fs.writeFileSync(app, read('other', 'src/app.js').replaceAll('\n', '\r\n'));
+        add('other', 'orders');
+        expect(read('other', 'src/app.js')).toContain("    app.use('/api', orderRoutes({ auth }));\r\n");
+        expect(read('other', 'src/app.js')).not.toMatch(/[^\r]\n/);
+
+        fs.writeFileSync(app, '// My own way');
+        const { status, stdout } = add('other', 'invoices');
+        expect([status, stdout]).toEqual([0, expect.stringContaining("app.use('/api', invoiceRoutes({ auth }));")]);
+        expect(read('other', 'src/app.js')).toBe('// My own way');
+        expect(fs.existsSync(path.join(folder, 'other/src/modules/invoices/invoices.store.js'))).toBe(true);
+    });
+});

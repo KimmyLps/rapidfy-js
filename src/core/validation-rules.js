@@ -97,6 +97,7 @@ const plain = (check) => () => check;
 const builtInRules = {
     required: plain(isPresent),
     nullable: plain(() => true),
+    filled: plain(() => true), // Decided by the validator, like required, because the other rules skip an empty text.
     required_if: plain(() => true), // Decided by the validator, because it also counts for a missing value.
     string: plain((value) => typeof value === 'string'),
     numeric: plain((value) => typeof value === 'number' && Number.isFinite(value)),

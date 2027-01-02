@@ -105,6 +105,7 @@ async function checkRestart(file, { call, waitUntil }) {
 }
 
 async function checkApp(folder) {
+    await run(folder, ['exec', '--', 'rapidfy-js', 'add', 'order-items', 'title:string', 'price:integer', 'paid:boolean', 'dueDate:date', 'note:text:optional']);
     await run(folder, ['test']);
     const account = { name: 'Kim', email: 'kim@example.com', password: 'correct horse' };
     const newPassword = 'another horse';
@@ -113,6 +114,7 @@ async function checkApp(folder) {
 
     await develop(folder, '/health/ready', async ({ call, waitUntil, printed }) => {
         await checkPages(call);
+        assert.ok((await call('GET', '/openapi.json')).text.includes('/api/order-items/{id}'));
         assert.equal((await call('POST', '/api/auth/register', { body: account })).status, 201);
         assert.equal((await call('POST', '/api/notes', { body: { text: 'สวัสดี' }, token: await logIn(call) })).status, 201);
         // Without a mail server, the emails are in the output.

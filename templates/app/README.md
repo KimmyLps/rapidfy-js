@@ -41,10 +41,14 @@ A module has two files: `*.routes.js` checks the request and answers it, `*.stor
 
 ## Add a module
 
-1. Copy `src/modules/notes`, and change the rules, the routes and the SQL.
-2. Create its table in a new file, such as `migrations/003_orders.sql`. The server runs it at the next start.
-3. Add its routes to `src/app.js`.
-4. Copy `tests/notes.test.js`.
+```bash
+npx rapidfy-js add orders title:string price:integer note:text:optional
+npm test
+```
+
+This creates the routes, the queries, a migration for the table and the tests, and adds the routes to `src/app.js`. Then change the files as you need. The server creates the table at the next start.
+
+The types are `string`, `text`, `integer`, `number`, `boolean`, `date`, `email`, `url` and `uuid`. [More about them](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md#add-a-module)
 
 ## Emails
 

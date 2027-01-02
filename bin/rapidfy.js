@@ -5,6 +5,8 @@ const { randomBytes } = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { version } = require('../package.json');
+const { addModule, UsageError } = require('../src/cli/add-module');
+const { FIELD_TYPES } = require('../src/cli/module-names');
 const { writeClient } = require('../src/client');
 
 const HELP = `RapidfyJS ${version}
@@ -14,6 +16,10 @@ Create a project with login, PostgreSQL, tests and Docker:
 
 Or a small one, without a database:
   npx rapidfy-js new <folder> --minimal
+
+Add a module to a project with a database: routes, rules, a table and tests:
+  npx rapidfy-js add orders title:string price:integer note:text:optional
+  Types: ${FIELD_TYPES.join(', ')}
 
 Write a typed client for web pages, from a running API or a saved document:
   npx rapidfy-js client http://localhost:3000/openapi.json public/api.js
@@ -67,6 +73,28 @@ function createProject(args) {
     return undefined;
 }
 
+function createModule([name, ...fields]) {
+    const option = [name, ...fields].find((arg) => arg?.startsWith('-'));
+    if (option) return fail(`Unknown option '${option}'.\n\n${HELP}`);
+    if (!name) return fail('Name the module and its fields, e.g. npx rapidfy-js add orders title:string price:integer');
+    let result;
+    try {
+        result = addModule(process.cwd(), name, fields);
+    } catch (err) {
+        if (!(err instanceof UsageError)) throw err;
+        return fail(err.message);
+    }
+    const { created, byHand } = result;
+    console.log(`Added ${result.name}:
+
+${created.map((file) => `  ${file}`).join('\n')}
+
+${byHand ? `Could not find the place for it in src/app.js. Add these lines there:\n\n${byHand.map((line) => `  ${line}`).join('\n')}` : 'Its routes are in src/app.js.'}
+
+The server creates the table when it starts the next time. Test it with npm test.`);
+    return undefined;
+}
+
 async function readSpec(source) {
     if (!/^https?:\/\//i.test(source)) return JSON.parse(fs.readFileSync(source, 'utf8'));
     const response = await fetch(source);
@@ -92,6 +120,7 @@ async function createClient(source, file) {
 
 const [command, ...args] = process.argv.slice(2);
 if (command === 'new') createProject(args);
+else if (command === 'add') createModule(args);
 else if (command === 'client') createClient(...args);
 else if (command === '--version' || command === '-v') console.log(version);
 else if (!command || command === '--help' || command === '-h') console.log(HELP);

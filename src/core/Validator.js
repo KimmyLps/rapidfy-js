@@ -147,7 +147,7 @@ function compileRules(definition) {
             keys,
             rules: list,
             // These are decided before the other rules run.
-            checks: list.filter((rule) => !['required', 'required_if', 'nullable'].includes(rule.name))
+            checks: list.filter((rule) => !['required', 'required_if', 'filled', 'nullable'].includes(rule.name))
                 .map((rule) => ({ rule, run: rule.check ? null : createCheck(rule, isList) })),
             lists: parts.slice(0, -1),
             listPositions: keys.flatMap((key, i) => (key === '*' ? [i] : [])),
@@ -155,6 +155,7 @@ function compileRules(definition) {
             lastKey: keys.at(-1),
             hasChildren: fields.some((other) => other.startsWith(`${field}.`)),
             required: names.includes('required'),
+            filled: names.includes('filled'),
             nullable: names.includes('nullable'),
             isFile: names.includes('file') || names.includes('mimes'),
             isList,
@@ -247,7 +248,7 @@ function checkValue(run, source, target, key) {
     const present = isPresent(value);
     const isEmpty = value === null || (!present && typeof value === 'string' && entry.skipsEmptyText);
     let failure = null;
-    if (!present && (entry.required || meetsCondition(run))) {
+    if (!present && (entry.required || (entry.filled && value !== undefined) || meetsCondition(run))) {
         failure = buildMessage(path.join('.'), entry.field, { name: 'required' }, value, run.options);
     } else if (present || (value !== null && typeof value === 'object') || (isEmpty && inList)) {
         // Empty strings count as "not filled in", but [] and {} still have to follow the rules.

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `npx rapidfy-js add orders title:string price:integer` adds a module to a project from `npx rapidfy-js new`: routes with rules, the queries, a migration for the table, and tests. It also adds the routes to `src/app.js`. [How to use it](docs/project-structure.md#add-a-module)
+- New rule `filled` refuses an empty value, but only if the field was sent. Use it for changes that can leave out a field, but not empty it. A rule of your own with this name needs a new one.
+
 ## 2.5.0
 
 - New projects from `npx rapidfy-js new` confirm email addresses and reset forgotten passwords, with pages for the links. `npm run dev` prints the emails; set `SMTP_URL` to send them. [How it works, and how to add it to a project you have](docs/project-structure.md#emails)
