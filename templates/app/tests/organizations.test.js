@@ -271,3 +271,31 @@ test('the application has files, keys and webhooks of its own, for its admins', 
 test('a query without an owner is an error', () => {
     for (const owner of [undefined, {}, { type: 'user' }, { type: 'user', id: null }, { type: 'user', id: '' }, { type: 'planet', id: '1' }, { id: '1' }]) assert.throws(() => ownerColumns(owner), TypeError);
 });
+
+test('the id in an address can have capital letters, and means the same organization', async () => {
+    const { owner, path, id } = await team();
+    const other = `/api/organizations/${id.toUpperCase()}`;
+    const file = await data('POST', `${other}/files`, { token: owner.token, body: upload('a') });
+    const { key } = await createKey(other, owner, ['files:read']);
+    assert.deepEqual((await data('GET', `${path}/files`, { token: owner.token })).map((entry) => entry.id), [file.id]);
+    assert.equal((await data('GET', `${path}/api-keys`, { token: owner.token })).length, 1);
+    for (const address of [path, other]) assert.equal(await status('GET', `${address}/files`, { key }), 200);
+});
+
+test('invitations end when their sender could not send them any more', async () => {
+    const { owner, admin, path } = await team();
+    await app.call('PATCH', `${path}/members/${admin.user.id}`, { token: owner.token, body: { role: 'owner' } });
+    const invite = (role) => data('POST', `${path}/invitations`, { token: admin.token, body: { email: `${randomUUID()}@example.com`, role } });
+    const [, member] = [await invite('owner'), await invite('member')];
+    const open = async () => (await data('GET', `${path}/invitations`, { token: owner.token })).map((entry) => entry.id);
+
+    assert.equal(await status('PATCH', `${path}/members/${admin.user.id}`, { token: owner.token, body: { role: 'admin' } }), 204);
+    assert.deepEqual(await open(), [member.id]);
+
+    const allow = (permissions) => app.call('PUT', `${path}/roles/helper`, { token: owner.token, body: { permissions } });
+    await allow(['members:read', 'members:write', 'files:read', 'files:write']);
+    await app.call('PATCH', `${path}/members/${admin.user.id}`, { token: owner.token, body: { role: 'helper' } });
+    assert.deepEqual(await open(), [member.id]);
+    await allow(['members:read', 'members:write']);
+    assert.deepEqual(await open(), []);
+});

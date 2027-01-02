@@ -2,6 +2,7 @@
 
 const rapidfyJs = require('rapidfy-js');
 const { limitsOf } = require('../../limits');
+const { lockOwner } = require('../../owner');
 const audit = require('../audit-log/audit-log.store');
 const files = require('./files.store');
 
@@ -37,11 +38,18 @@ function fileRoutes({ prefix = '/files', guards, limit, storage, webhooks }) {
         const { file, isPublic } = req.valid.body;
         if (Array.isArray(file)) throw new rapidfyJs.HttpError(400, 'Send one file at a time');
         const { fileBytes } = await limitsOf(req.owner);
-        if (await files.usedBytes(req.owner) + file.size > fileBytes) throw new rapidfyJs.HttpError(413, 'There is no space left for files. Delete some first.');
+        const checkSpace = async (tx) => {
+            if (await files.usedBytes(req.owner, tx) + file.size > fileBytes) throw new rapidfyJs.HttpError(413, 'There is no space left for files. Delete some first.');
+        };
+        await checkSpace();
         const { key, size, type } = await storage.save(file);
         let data;
         try {
-            data = show(await files.create(req.owner, { name: file.filename || 'file', type, size, isPublic, storageKey: key, createdBy: req.user?.sub }));
+            data = show(await rapidfyJs.transaction(async (client, tx) => {
+                await lockOwner(tx, req.owner);
+                await checkSpace(tx); // Again, because others can have arrived during the upload.
+                return files.create(req.owner, { name: file.filename || 'file', type, size, isPublic, storageKey: key, createdBy: req.user?.sub }, tx);
+            }));
         } catch (err) {
             await storage.remove(key); // Otherwise nobody would know about it.
             throw err;

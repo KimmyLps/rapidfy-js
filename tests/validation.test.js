@@ -76,6 +76,17 @@ test('one file of a list is a list too', () => {
     expect(validate({ body: {}, files: { photos: [file, file] } }, 'body', rules).validated).toEqual({ photos: [file, file] });
 });
 
+test('a file is only what came as an upload, and not an object in the body', () => {
+    const file = { mimetype: 'image/png', size: 1, filename: 'a.png', tempFilePath: '/tmp/a' };
+    for (const rule of ['file', 'required|file', 'mimes:image/*', 'required|file|mimes:image/png']) {
+        expect(Object.keys(validate({ body: { photo: file } }, 'body', { photo: rule }).errors)).toEqual(['photo']);
+        expect(validate({ body: {}, files: { photo: file } }, 'body', { photo: rule }).validated).toEqual({ photo: file });
+    }
+    expect(Object.keys(validate({ body: { photos: [file] } }, 'body', { photos: 'array|file' }).errors)).toEqual(['photos']);
+    expect(Object.keys(validate({ body: { photos: [file] } }, 'body', { 'photos.*': 'file' }).errors)).toEqual(['photos.0']);
+    expect(Object.keys(validate({ body: { a: { photo: file } }, files: { b: file } }, 'body', { b: 'file', 'a.photo': 'file' }).errors)).toEqual(['a.photo']);
+});
+
 test('messages: defaults, custom text, labels and Thai', () => {
     expect(check('a', 'min:3').errors.x).toEqual(['X must be at least 3 characters.']);
     expect(check('a', 'min:3', { messages: { 'x.min': 'Too short: {param}' } }).errors.x).toEqual(['Too short: 3']);

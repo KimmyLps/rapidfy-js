@@ -9,6 +9,10 @@ const { mimeType, withCharset } = require('../utils/mime');
 /** Types that a browser can show without running anything in them. HTML and SVG can contain scripts. */
 const SAFE_TO_SHOW = /^(image\/(png|jpeg|gif|webp|avif|bmp|x-icon)|(audio|video)\/[\w.+-]+|application\/pdf|text\/plain)$/;
 
+/** One type, with parameters or without. Browsers read "image/png;,text/html" as two, and use the last one. */
+const ONE_TYPE = /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+(\s*;\s*[\w-]+=("[^"\\,]*"|[^\s;,"]+))*$/;
+const readType = (type) => (typeof type === 'string' && ONE_TYPE.test(type) ? type : 'application/octet-stream');
+
 /**
  * Keys follow the rules of Windows too, so that one that works on a disk works in a bucket, and the other way round.
  * @returns {string} The same key.
@@ -34,12 +38,13 @@ function readSource(file, options = {}) {
     // A name nobody else uses. The ending of the original one says what it is.
     const extension = path.extname(filename || '').toLowerCase();
     const key = checkKey(options.key || crypto.randomUUID() + (/^\.[a-z0-9]{1,10}$/.test(extension) ? extension : ''));
-    const type = options.type || (isBytes ? undefined : file.mimetype) || mimeType(filename || key);
+    const type = readType(options.type || (isBytes ? undefined : file.mimetype) || mimeType(filename || key));
     return { buffer, filePath, filename, key, type };
 }
 
 /** How a browser should treat a file. Whoever uploaded it chose its type, so it must never run as a page of this site. */
-function describe(key, { type = mimeType(key), filename, inline = false } = {}) {
+function describe(key, { type: given = mimeType(key), filename, inline = false } = {}) {
+    const type = readType(given);
     const isShown = inline && SAFE_TO_SHOW.test(type.split(';')[0].trim().toLowerCase());
     return { type: withCharset(type), disposition: contentDisposition(isShown ? 'inline' : 'attachment', filename) };
 }

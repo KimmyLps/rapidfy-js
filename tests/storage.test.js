@@ -4,6 +4,7 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const { describe: describeFile, readSource } = require('../src/storage/common');
 const { createSigner, sha256 } = require('../src/storage/signature');
 const rapidfyJs = require('..');
 const { start, stopAll } = require('./helpers');
@@ -154,6 +155,18 @@ describe.each(['diskFiles', 's3Files'])('%s', (kind) => {
         await expect(files.save(Buffer.from('a'), { key: '../a' })).rejects.toMatchObject({ status: 400 });
         for (const file of [undefined, 'text', {}, [{ tempFilePath: 'a' }]]) await expect(files.save(file)).rejects.toThrow('save() needs a file');
     });
+});
+
+test.each(['image/png;,text/html', 'image/png, text/html', 'text/html\r\nA: b', 'image', ''])('a type that is not one type is a download of bytes: %j', (type) => {
+    const shown = describeFile('file', { type, inline: true });
+    expect(shown).toEqual({ type: 'application/octet-stream', disposition: 'attachment' });
+    expect(readSource(Buffer.from('a'), { type: type || 'x' }).type).toBe('application/octet-stream');
+});
+
+test('types with parameters stay as they are', () => {
+    for (const type of ['image/svg+xml', 'text/plain; charset=utf-8', 'video/mp4; codecs="avc1.42E01E"', 'application/vnd.ms-excel']) {
+        expect(readSource(Buffer.from('a'), { type }).type).toBe(type);
+    }
 });
 
 describe('diskFiles', () => {

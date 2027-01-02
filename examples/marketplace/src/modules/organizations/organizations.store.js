@@ -101,6 +101,23 @@ function allow(permissions, ...needed) {
     if (!needed.every((list) => covers(permissions || [], list || []))) throw new HttpError(403, 'Your role in the organization does not allow this');
 }
 
+/**
+ * Withdraws invitations that their sender could not send any more, after a change of roles. Otherwise, somebody could have left
+ * a way in for another account of theirs.
+ */
+async function withdrawExcessive(tx, organizationId) {
+    const invitations = await tx.sql`
+        SELECT invitation.id, invitation.role, member.role AS "senderRole"
+        FROM organization_invitations AS invitation
+            LEFT JOIN organization_members AS member ON member.organization_id = invitation.organization_id AND member.user_id = invited_by
+        WHERE invitation.organization_id = ${organizationId} AND invited_by IS NOT NULL`;
+    for (const { id, role, senderRole } of invitations) {
+        const own = (senderRole && await findRole(tx, organizationId, senderRole)) || [];
+        const given = await findRole(tx, organizationId, role) || [];
+        if (!covers(own, ['members:write', ...given])) await tx.sql`DELETE FROM organization_invitations WHERE id = ${id}`;
+    }
+}
+
 const listMembers = (organizationId) => sql`
     SELECT users.id, users.name, users.email, role, organization_members.created_at AS "joinedAt"
     FROM organization_members JOIN users ON users.id = user_id
@@ -125,8 +142,7 @@ const changeMember = (organizationId, actorId, userId, role = null) => transacti
     }
     if (role) await tx.sql`UPDATE organization_members SET role = ${role} WHERE organization_id = ${organizationId} AND user_id = ${userId}`;
     else await tx.sql`DELETE FROM organization_members WHERE organization_id = ${organizationId} AND user_id = ${userId}`;
-    // Otherwise, they could have left a way in for another account of theirs.
-    if (!next.includes('members:write')) await tx.sql`DELETE FROM organization_invitations WHERE organization_id = ${organizationId} AND invited_by = ${userId}`;
+    await withdrawExcessive(tx, organizationId);
     await audit.add(tx, by(organizationId, actorId), role ? 'member.role_changed' : isLeaving ? 'member.left' : 'member.removed', {
         targetId: userId, details: { name: member.name, from: member.role, ...(role && { to: role }) },
     });
@@ -156,6 +172,7 @@ async function saveRole(organizationId, actorId, name, permissions) {
         await tx.sql`
             INSERT INTO organization_roles (organization_id, name, permissions) VALUES (${organizationId}, ${name}, ${permissions})
             ON CONFLICT (organization_id, name) DO UPDATE SET permissions = EXCLUDED.permissions`;
+        await withdrawExcessive(tx, organizationId);
         await audit.add(tx, by(organizationId, actorId), before ? 'role.changed' : 'role.created', { details: { name, permissions, ...(before && { before }) } });
         return { name, permissions, isBuiltIn: false };
     });
