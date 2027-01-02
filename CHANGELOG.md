@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Error messages of the rules `in`, `not_in` and `mimes` have a space after each comma: `Role must be one of: admin, member.` If your tests compare the whole message, change them. The code of the error and the names of the fields stay the same.
+
 ## 2.6.2
 
 Please update from every earlier 2.x version, also from 2.6.1, which has the same code as 2.6.0 apart from its number.

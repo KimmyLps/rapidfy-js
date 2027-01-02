@@ -20,6 +20,7 @@ const OUT = path.join(__dirname, 'dist');
 const SITE = {
     url: 'https://kimmylps.github.io/rapidfy-js/',
     repository: 'https://github.com/KimmyLps/rapidfy-js',
+    googleVerification: '8w5Exqc_SE0h76EvRWjL1QkFeE44x2WAn2PwseYmK3s', // Public. Google Search Console looks for it on the start page.
     version: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version,
 };
 /** Pages that are not in docs, and where they go. */

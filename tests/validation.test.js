@@ -138,6 +138,13 @@ test('files inside a list are found by their place in the list', () => {
     expect(Object.keys(validate(req, 'body', { ...rules, 'items.*.photo': 'required|file' }).errors)).toEqual(['items.1.photo']);
 });
 
+test('messages list the options with a space after each comma', () => {
+    expect(check('x', 'in:admin,member').errors.x).toEqual(['X must be one of: admin, member.']);
+    expect(check('a', 'not_in:a, b').errors.x).toEqual(['X must not be one of: a, b.']);
+    expect(check({ mimetype: 'text/plain', size: 1 }, 'mimes:image/png,image/jpeg').errors.x).toEqual(['X must be a file of type: image/png, image/jpeg.']);
+    expect(check('x', 'in:a,b', { messages: { 'x.in': 'Choose {param}' } }).errors.x).toEqual(['Choose a, b']);
+});
+
 test('integer:bits keeps numbers within an integer column', () => {
     for (const [bits, max] of [[16, 32767], [32, 2147483647], [64, Number.MAX_SAFE_INTEGER]]) {
         const rule = `required|integer:${bits}`;
