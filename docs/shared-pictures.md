@@ -2,16 +2,18 @@
 
 In a shop, every visitor sees the pictures of the products, and every admin can change them, whoever created them. The files at [`/api/files`](project-structure.md#uploaded-files) do not fit: they belong to the user who uploaded them, count for the space of this user, and go away with the account.
 
+Files that belong to nobody in particular, such as a price list, can go to `/api/admin/files`, where every admin manages them. A picture that is a part of something else, such as a product, is better kept with it.
+
 So give the products routes of their own, and keep the picture as a part of the product:
 
 | | Files at `/api/files` | Picture of a product |
 | --- | --- | --- |
-| Who sees it | Only the owner, or everyone with `isPublic` | Everyone |
+| Who sees it | Only the owner, or everyone at the `publicUrl` | Everyone |
 | Who replaces and deletes it | Only the owner | Every admin |
 | Goes away | When the owner deletes it | With the product, or when another one replaces it |
 | Counts for the 500 MB of a user | Yes | No |
 
-This guide adds them to a project from `npx rapidfy-js new`.
+This guide adds them to a project from `npx rapidfy-js new`. The table and the routes stay the same for other things that everybody sees, such as articles or courses. If groups of people each have their own, such as the shops of a marketplace, see [Organizations, roles and owners](organizations.md).
 
 ## Say who the admins are
 
@@ -27,7 +29,7 @@ ADMIN_EMAILS=kim@example.com,ann@example.com
 
 There is no `user_id`, because a product belongs to the shop. Use the next free number in `migrations`:
 
-```sql title="migrations/006_products.sql"
+```sql title="migrations/010_products.sql"
 CREATE TABLE products (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     name text NOT NULL,

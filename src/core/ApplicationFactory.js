@@ -65,8 +65,13 @@ module.exports = Object.assign(createApplication, {
     redisSessions: require('../auth/redis-sessions'),
     oauth: require('../auth/oauth'),
     twoFactor: require('../auth/two-factor'),
+    apiKeys: require('../auth/api-keys'),
     hashPassword,
     verifyPassword,
+
+    // Webhooks
+    webhooks: require('../webhooks'),
+    receiveWebhook: require('../webhooks/receive'),
 
     // Validation
     addRule,

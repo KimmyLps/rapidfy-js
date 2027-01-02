@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `apiKeys()` lets other systems call the API with a key, which has scopes and can end. Your database only needs its hash. [How to use it](docs/api-keys.md)
+- `receiveWebhook()` checks the signature of webhooks from Stripe, Omise, GitHub, and every service that follows Standard Webhooks. `webhooks()` signs and sends them, only to public addresses. [How to use them](docs/webhooks.md)
+- New projects from `npx rapidfy-js new` have routes to manage API keys and webhooks. What a receiver does not accept is sent again for about two days. They have a new setting, `WEBHOOK_SECRET`. [How it works, and how to add it to a project you have](docs/project-structure.md#api-keys-and-webhooks)
+- New projects from `npx rapidfy-js new` have organizations, such as companies, teams or shops: invitations by email, roles that each organization can add to, and files, API keys and webhooks that stay when a member leaves. The application itself can own them too, and so can what you add, such as projects. An audit log says who did what, and `src/limits.js` how much each owner may have. [How it works, and how to add your own](docs/organizations.md)
+- In new projects, a new API key or a new secret of a webhook takes the place of the old one without an interruption, and the owner gets an email when a webhook is turned off.
 - `s3Files()` keeps uploaded files in a bucket of Amazon S3, Cloudflare R2 or another service with the same API, so that several servers share them, without extra packages. `diskFiles()` has the same methods for a folder, such as during development. [How to use them](docs/file-uploads.md#keep-the-files)
 - New projects from `npx rapidfy-js new` have routes to upload, list, open and delete files. A file is private, or public for everyone. The files are in the folder `.files`, or in a bucket after you set the `S3_` variables. [How it works, and how to add it to a project you have](docs/project-structure.md#uploaded-files)
 - New projects know who is an admin: list the addresses in `ADMIN_EMAILS`, and use `requireAdmin` in your routes. [An example with products that several admins manage](docs/shared-pictures.md)

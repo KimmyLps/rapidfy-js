@@ -21,6 +21,8 @@ my-app/
       social-login/  Log in with Google and GitHub
       two-factor/    Two-step login with codes from an app
       files/         Uploads, private or public
+      api-keys/      Keys for other systems that call the API
+      webhooks/      Tells other systems what has happened
       notes/         An example with an owner for each entry
   migrations/        Changes to the tables, in order
   public/            Files for the browser
@@ -51,7 +53,7 @@ npm test
 | --- | --- |
 | `src/modules/orders/orders.routes.js` | Routes to list, add, show, change and delete orders, with a rule for each field |
 | `src/modules/orders/orders.store.js` | The queries. Every user reaches only their own orders |
-| `migrations/006_orders.sql` | The table, with the next free number |
+| `migrations/010_orders.sql` | The table, with the next free number |
 | `tests/orders.test.js` | Tests for all routes |
 
 It also adds the routes to `src/app.js`, so they are at `/api/orders` and in the documentation. The files are yours: change what you need. If a file, a table or a name exists already, the command says so and changes nothing.
@@ -201,10 +203,11 @@ To add this to a project from before, create a new one next to it and copy `src/
 | `GET /api/files` | Lists the files of the user |
 | `GET /api/files/:id` | Shows the name, type and size |
 | `PATCH /api/files/:id` | Makes it public or private with `isPublic` |
-| `GET /api/files/:id/content` | Opens the file. Public files need no login. What could contain a script, such as HTML, is a download |
+| `GET /api/files/:id/content` | Opens the file. What could contain a script, such as HTML, is a download |
+| `GET /api/public-files/:id` | Opens a public file, without a login. Each file has this address as `publicUrl` |
 | `DELETE /api/files/:id` | Deletes it |
 
-Files are private until their owner makes them public. Then everyone who has the address can open them, and still only the owner can change or delete them.
+Files are private until their owner makes them public. Then everyone who has the address can open them, and still only the owner can change or delete them. [Organizations](organizations.md) and the application itself have the same routes, at `/api/organizations/:organizationId/files` and `/api/admin/files`.
 
 Without settings, the files are in the folder `.files`, which is enough during development and for one server. With Docker, they are in a volume. For several servers, or a host that empties its disk with every new version, use a bucket:
 
@@ -223,18 +226,59 @@ Files that were in the folder before do not move by themselves. Copy them into t
 
 * Browsers and proxies can keep a public file for an hour, also after it became private.
 * Every user can make files public. If only some may, check that in the `POST` and `PATCH` routes, such as with `requireAdmin`.
-* A user can have 500 MB, and upload 30 files per minute. The numbers are in `src/modules/files/files.routes.js`.
+* A user can have 512 MB, an organization 5 GB, and the application itself 50 GB. Change that in `src/limits.js`. Everybody can upload 30 files per minute.
 * The proxy in front of the server has a limit for uploads too. In nginx, it is 1 MB until you set `client_max_body_size 11m;`.
 * For large files and videos, give out links of the bucket, so that they do not pass through your server: [File uploads](file-uploads.md#keep-the-files).
-* If you delete an account in the database, its files stay in the bucket. Delete them first, with the keys in the table `files`.
+* When an account or an organization is deleted in the database, a job removes the content of its files within about 10 minutes.
 
-To add this to a project from before, create a new one next to it and copy `src/storage.js`, `src/modules/files`, `src/modules/accounts/require-admin.js`, `tests/files.test.js` and `005_files.sql`, with the next free number. Compare `app.js`, `config.js`, `server.js`, `compose.yaml`, `Dockerfile`, `.gitignore`, `.dockerignore` and `tests/helpers.js`.
+To add this to a project from before, create a new one next to it and copy `src/storage.js` and what belongs to [API keys and webhooks](#api-keys-and-webhooks), because they share their owners. Compare `app.js`, `config.js`, `server.js`, `compose.yaml`, `Dockerfile`, `.gitignore`, `.dockerignore` and `tests/helpers.js`.
 
-Use public files for what belongs to one user, such as a profile picture: `<img src="/api/files/<id>/content">`. What belongs to the whole application should not depend on who uploaded it. [Products with several admins](shared-pictures.md) shows how every admin can replace and delete the picture of a product.
+Use public files for what belongs to one user, such as a profile picture: `<img src="/api/public-files/<id>">`. What belongs to the whole application should not depend on who uploaded it. [Products with several admins](shared-pictures.md) shows how every admin can replace and delete the picture of a product.
+
+## API keys and webhooks
+
+Other systems can call your API with a key, and hear about events without asking again and again. Users manage both themselves:
+
+| Route | |
+| --- | --- |
+| `GET /api/api-keys` | Lists the keys of the user, and when each was last used |
+| `POST /api/api-keys` | Creates one with a `name`, `scopes` and, if it should end, `expiresInDays`. Only this answer has the key |
+| `POST /api/api-keys/:id/replace` | Creates a new key in its place. The old one works for another 24 hours, or as many `hours` as you say |
+| `DELETE /api/api-keys/:id` | Stops it at once |
+| `GET`, `POST /api/webhooks` | Lists webhooks, or adds one with a `url` and `events`. Only the answer to `POST` has the secret for the signature |
+| `PATCH`, `DELETE /api/webhooks/:id` | Changes one, turns it off and on with `isActive`, or deletes it |
+| `POST /api/webhooks/:id/secret` | Replaces the secret. The old one also signs for another 24 hours, or as many `hours` as you say |
+| `POST /api/webhooks/:id/test` | Sends a test |
+| `GET /api/webhooks/:id/deliveries` | What was sent in the last 30 days, with the answer of the receiver |
+| `POST /api/webhooks/:id/deliveries/:deliveryId/repeat` | Sends it again |
+| `GET /api/audit-log` | Who created, changed or deleted what |
+
+The notes show how a module uses them. In the routes, `access.user()` takes the place of `auth.requireLogin`, and `emit()` tells the webhooks of the owner:
+
+```javascript
+router.use(access.user('notes'));   // A login, or a key with notes:read for GET and notes:write for the rest
+
+const note = await notes.create(req.owner.id, req.valid.body);
+await webhooks.emit(req.owner, 'note.created', note);
+```
+
+Add the scopes of your module to `SCOPES` in `src/permissions.js`, its events to `EVENTS` in `src/modules/webhooks/webhooks.sender.js`, and pass `access` and `webhooks` to its routes in `src/app.js`.
+
+* A webhook that fails is sent again after 1 minute, then after 5 and 30 minutes, 2, 5, 12 and 24 hours. If nothing has arrived until then, the webhook is turned off. The owner gets an email, if the address is confirmed.
+* What has to be sent is in the database, so it survives a restart, also without Redis. If a server stops in the middle, another one sends the webhook after about two minutes. So it can arrive twice, with the same id.
+* If an event must not get lost, save it together with the change: `emit(owner, type, data, { tx })` in a [`transaction()`](databases.md). [An example](organizations.md#data-of-an-organization)
+* In production, webhooks only go to public addresses with HTTPS. During development, they also go to `http://localhost`.
+* The secrets come from `WEBHOOK_SECRET`, and are not in the database. If you change it, every receiver needs a new one.
+* A new password does not stop the keys of the user.
+* To receive webhooks of a payment service, add a route with [`receiveWebhook()`](webhooks.md#receive-webhooks). `src/app.js` already keeps the body that it needs.
+
+Keys and webhooks can also belong to an organization, to the application itself, or to something of your own, such as a project: [Organizations, roles and owners](organizations.md). Webhooks of the application itself, at `/api/admin/webhooks`, hear about the events of everybody. Each event says whose it is in `owner`.
+
+To add this to a project from before, create a new one next to it and copy `access.js`, `limits.js`, `owner.js` and `permissions.js` from `src`, the modules `api-keys`, `audit-log`, `files`, `organizations` and `webhooks`, `src/modules/accounts/require-admin.js`, their tests, and the migrations from `005_organizations.sql` to `009_audit_log.sql`, with the next free numbers. Add a `WEBHOOK_SECRET` to `.env`, and compare `app.js`, `config.js`, `compose.yaml`, `notes.routes.js` and `tests/helpers.js`.
 
 ## Before the first users
 
-* Create new values for `JWT_SECRET`, `TWO_FACTOR_SECRET` and the database password on the server. `.env.example` explains every setting.
+* Create new values for `JWT_SECRET`, `TWO_FACTOR_SECRET`, `WEBHOOK_SECRET` and the database password on the server. `.env.example` explains every setting.
 * Set `SMTP_URL`, `MAIL_FROM` and `APP_URL`. Without a mail server, the server sends no emails and says so when it starts.
 * Set `REDIS_URL`. Without it, logins end when the server restarts, and several servers do not share them.
 * Put a proxy with HTTPS in front, and set `TRUST_PROXY=1`, so that rate limits see the address of the visitor: [Going to production](production.md).

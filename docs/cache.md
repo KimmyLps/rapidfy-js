@@ -24,13 +24,13 @@ The header `X-Cache` shows what happened: `HIT` is an answer from the cache, `MI
 
 ## Logged-in users
 
-An answer for one user must not reach another. So, by default, requests with a cookie, an `Authorization` header or `req.user` do not use the cache. Say what is right for the route:
+An answer for one user must not reach another. So, by default, requests with a cookie, an `Authorization` header, an [API key](api-keys.md) or `req.user` do not use the cache. Say what is right for the route:
 
 | `user` | |
 | --- | --- |
 | `false` | The answer is the same for everyone, also with a login or cookies |
 | `true` | Every user has their own answer, by `req.user.sub` or `req.user.id` |
-| `(req) => req.session.userId` | The same with a login of your own, such as an API key in another header |
+| `(req) => req.session.userId` | The same with a login of your own, such as `(req) => req.apiKey.id` |
 
 Put `cache.route()` after the login. Whatever comes after it does not run for an answer from the cache.
 

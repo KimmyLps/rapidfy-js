@@ -105,6 +105,18 @@ app.post('/files', { schema: { body: { file: 'required|file' } } }, async (req, 
 app.get('/files/:key', (req, res) => storage.send(res, req.params.key, { type: 'image/png', inline: true }));
 // @ts-expect-error the credentials are missing
 rapidfyJs.s3Files({ bucket: 'a', region: 'eu-central-1' });
+const keys = rapidfyJs.apiKeys({ prefix: 'shop', find: async (hash) => (hash ? { id: 1, scopes: ['a'], expiresAt: new Date() } : null) });
+app.get('/keys/:id', keys.requireKey, keys.requireScope('a', { or: auth.requireLogin }), keys.requireScope((req) => (req.method === 'GET' ? 'a:read' : 'a:write')), (req, res) => res.json({ start: keys.create().start, shop: req.apiKey.shopId }));
+// @ts-expect-error find is missing
+rapidfyJs.apiKeys({ prefix: 'shop' });
+app.post('/hooks/:shop', rapidfyJs.receiveWebhook({ provider: 'stripe', secret: async (req) => (req.params.shop ? ['a', 'b'] : null), tolerance: '1m' }), (req, res) => res.json({ id: req.webhook?.id, at: req.webhook?.timestamp?.getTime() }));
+rapidfyJs.receiveWebhook({ secret: 'a', provider: { encoding: 'hex', read: (req) => ({ id: req.get('x-id'), signatures: [req.get('x-signature') ?? ''] }) } });
+// @ts-expect-error Unknown provider.
+rapidfyJs.receiveWebhook({ secret: 'a', provider: 'strip' });
+const outgoing = rapidfyJs.webhooks({ secret: 'a', timeout: 5000, allowLocal: true });
+outgoing.send({ url: 'https://a.com', id: 'a', secret: outgoing.secretOf('a'), body: { type: 'a' } }).then(({ status }) => status.toFixed(), (err: rapidfyJs.WebhookError) => err.answerStatus?.toFixed());
+// @ts-expect-error the id is missing
+outgoing.send({ url: 'https://a.com', secret: 'a', body: {} });
 app.ws('/a/:id', { json: true, maxPayload: '64kb', origin: ['https://a.com'] }, auth.requireLogin, (socket, req) => { auth.closeOnExpiry(socket); socket.join(7).send(req.params.id); });
 app.ws('/b', auth.requireLogin, auth.requireRole('admin'), (socket) => socket.close(4000, 'bye'));
 app.ws('/c', { heartbeat: 0 }, (socket) => { socket.send(Buffer.from('a')); });

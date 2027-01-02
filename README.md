@@ -50,7 +50,7 @@ npm install
 npm run dev
 ```
 
-The project is ready to build on: login with a password, Google or GitHub, two-step login, emails to confirm an address or reset a password, file uploads, PostgreSQL with migrations, checked settings, health checks, tests, Docker and CI. You need no database to start, because `npm run dev` brings one. [What is in it](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md)
+The project is ready to build on: login with a password, Google or GitHub, two-step login, emails to confirm an address or reset a password, organizations with roles, file uploads, API keys, webhooks, PostgreSQL with migrations, checked settings, health checks, tests, Docker and CI. You need no database to start, because `npm run dev` brings one. [What is in it](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md)
 
 ```
 my-app/
@@ -62,7 +62,10 @@ my-app/
       accounts/      Register, log in, confirm the email address, reset the password
       social-login/  Log in with Google and GitHub
       two-factor/    Two-step login with codes from an app
+      organizations/ Companies, teams or shops, with invitations and roles
       files/         Uploads, kept in a folder, Amazon S3 or Cloudflare R2
+      api-keys/      Keys for other systems that call the API
+      webhooks/      Tells other systems what has happened
       notes/         An example: routes, and the SQL behind them
   migrations/        Changes to the tables
   tests/             Send real requests to the application
@@ -122,6 +125,9 @@ New to it? The [tutorial](https://kimmylps.github.io/rapidfy-js/tutorial/first-r
 | An interactive page and an OpenAPI 3.1 document | [API documentation](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/api-documentation.md) |
 | A client for web pages that knows every route | [Typed client](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/typed-client.md) |
 | JSON Web Tokens, roles, refresh tokens, logout, login with Google and GitHub, two-step login | [Login and roles](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/login.md) |
+| API keys with scopes for other systems | [API keys](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/api-keys.md) |
+| Organizations with members, roles and an audit log | [Organizations](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/organizations.md) |
+| Signed webhooks, sent and received, also from Stripe, Omise and GitHub | [Webhooks](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/webhooks.md) |
 | Rooms and broadcasts, also across servers | [WebSocket](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/websocket.md) |
 | **Run it** | |
 | Work after the answer, with retries and schedules | [Background jobs](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/background-jobs.md) |

@@ -17,12 +17,12 @@ function form(content, name, type, fields = {}) {
 const open = (id, token, headers) => fetch(`${app.url}/api/files/${id}/content`, { headers: { Authorization: `Bearer ${token}`, ...headers } });
 
 test('uploads, lists, opens and deletes a file', async () => {
-    const { token } = await app.register();
+    const { token, user } = await app.register();
     const { status, body } = await app.call('POST', '/api/files', { token, body: form('สวัสดี', 'บันทึก.txt', 'text/plain') });
     assert.equal(status, 201);
     const { id, createdAt, ...rest } = body.data;
     assert.ok(createdAt);
-    assert.deepEqual(rest, { name: 'บันทึก.txt', type: 'text/plain', size: 18, isPublic: false });
+    assert.deepEqual(rest, { name: 'บันทึก.txt', type: 'text/plain', size: 18, isPublic: false, publicUrl: null, createdBy: user.id });
 
     assert.deepEqual((await app.call('GET', '/api/files', { token })).body, { data: [body.data], page: 1, limit: 20, total: 1 });
     assert.deepEqual((await app.call('GET', `/api/files/${id}`, { token })).body.data, body.data);
@@ -57,10 +57,11 @@ test('everyone can open a public file, and only the owner can change it', async 
     assert.equal(body.data.isPublic, true);
     const path = `/api/files/${body.data.id}`;
 
-    const answer = await fetch(`${app.url}${path}/content`); // As an <img> does it, without a token.
+    const publicUrl = app.url + body.data.publicUrl;
+    const answer = await fetch(publicUrl); // As an <img> does it, without a token.
     assert.deepEqual([answer.status, await answer.text()], [200, 'A picture']);
     assert.equal(answer.headers.get('cache-control'), 'public, max-age=3600');
-    assert.equal((await open(body.data.id, other.token)).status, 200);
+    assert.equal((await open(body.data.id, other.token)).status, 404); // Only the other address is for everyone.
 
     assert.equal((await app.call('GET', path)).status, 401);
     assert.equal((await app.call('PATCH', path, { body: { isPublic: false } })).status, 401);
@@ -68,7 +69,7 @@ test('everyone can open a public file, and only the owner can change it', async 
     assert.equal((await app.call('DELETE', path, { token: other.token })).status, 404);
 
     assert.equal((await app.call('PATCH', path, { token: owner.token, body: { isPublic: false } })).body.data.isPublic, false);
-    assert.equal((await fetch(`${app.url}${path}/content`)).status, 404);
+    assert.equal((await fetch(publicUrl)).status, 404);
     const own = await open(body.data.id, owner.token);
     assert.deepEqual([own.status, own.headers.get('cache-control')], [200, 'private, no-cache']);
 });

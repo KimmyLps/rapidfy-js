@@ -47,6 +47,11 @@ function createScope(findUser) {
         const user = findUser ? await findUser(req) : req.user && (req.user.sub ?? req.user.id);
         if (user !== undefined && user !== null) return ['user', String(user)];
         if (req.user && !findUser) throw new Error("idempotency() finds no 'sub' or 'id' in req.user. Pass the option `user: (req) => ...`");
+        if (req.apiKey && !findUser) {
+            const { id } = req.apiKey;
+            if (id === undefined || id === null) throw new Error("idempotency() finds no 'id' in req.apiKey. Pass the option `user: (req) => ...`");
+            return ['key', String(id)];
+        }
         // Without a login in front, the credentials are the best there is.
         return ['credentials', req.headers.authorization || ''];
     };
@@ -59,7 +64,7 @@ function createScope(findUser) {
  * @param {object} [options.store] - Default is the memory of this process; see redisIdempotency().
  * @param {number|string} [options.expiresIn='24h'] - How long answers are kept.
  * @param {boolean} [options.required=true] - Refuse requests without a key.
- * @param {(req) => string} [options.user] - Whose key it is. Default is `req.user.sub` or `req.user.id`, or else
+ * @param {(req) => string} [options.user] - Whose key it is. Default is `req.user.sub`, `req.user.id` or `req.apiKey.id`, or else
  *   the Authorization header.
  * @param {(status: number, req) => boolean} [options.keepAnswer] - Which answers are final. After the others the
  *   request can run again. Default is all except 4xx: a refusal has changed nothing, but after a 5xx nobody knows.

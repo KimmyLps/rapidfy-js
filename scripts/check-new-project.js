@@ -105,25 +105,34 @@ async function checkRestart(file, { call, waitUntil }) {
     await waitUntil('restarted after a change', async () => (await call('GET', '/openapi.json')).text.includes('Changed title'));
 }
 
-/** Does what docs/shared-pictures.md says. */
-function addProducts(folder) {
-    const guide = fs.readFileSync(path.join(__dirname, '../docs/shared-pictures.md'), 'utf8').replaceAll('\r\n', '\n');
-    const blocks = [...guide.matchAll(/^```\w+ title="([^"]+)"\n([^]*?)^```$/gm)];
-    assert.equal(blocks.length, 4);
-    for (const [, file, code] of blocks) {
-        const target = path.join(folder, file.replace('006_', '900_')); // The order module has taken the next number.
+/** Does what a guide in docs says: saves its files, and adds its lines to src/app.js and to the lists of other modules. */
+function followGuide(folder, name, number) {
+    const guide = fs.readFileSync(path.join(__dirname, '../docs', name), 'utf8').replaceAll('\r\n', '\n');
+    const change = (file, edit) => {
+        const source = fs.readFileSync(path.join(folder, file), 'utf8');
+        const changed = edit(source);
+        assert.notEqual(changed, source, file);
+        fs.writeFileSync(path.join(folder, file), changed);
+    };
+    const files = [...guide.matchAll(/^```\w+ title="([^"]+)"\n([^]*?)^```$/gm)];
+    assert.ok(files.length >= 4);
+    for (const [, file, code] of files) {
+        const target = path.join(folder, file.replace(/\/\d+_/, `/${number}_`)); // The order module has taken the next number.
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, code);
     }
-    const [, load, use] = guide.match(/next to the others:\n\n```javascript\n(.+)\n\n(.+)\n```/);
-    const app = path.join(folder, 'src/app.js');
-    const source = fs.readFileSync(app, 'utf8');
-    fs.writeFileSync(app, source.replace("const { createLimiter }", `${load}\n$&`).replace('    if (config.docs)', `    ${use}\n\n$&`));
+    for (const [, file, list, lines] of guide.matchAll(/^\/\/ (\S+), in (\w+)\n((?: {4}.+\n)+)/gm)) {
+        change(file, (source) => source.replace(new RegExp(`^const ${list} = [[{]`, 'm'), (start) => `${start}\n${lines}`));
+    }
+    const [, load, use] = guide.match(/next to the others[^`]*\n\n```javascript\n([^]+?)\n\n([^]+?)\n```/);
+    change('src/app.js', (source) => source.replace('const { createLimiter }', (line) => `${load}\n${line}`)
+        .replace('    if (config.docs)', (line) => `${use.replace(/^/gm, '    ')}\n\n${line}`));
 }
 
 async function checkApp(folder) {
     await run(folder, ['exec', '--', 'rapidfy-js', 'add', 'order-items', 'title:string', 'price:integer', 'paid:boolean', 'dueDate:date', 'note:text:optional']);
-    addProducts(folder);
+    followGuide(folder, 'shared-pictures.md', 900);
+    followGuide(folder, 'organizations.md', 901);
     await run(folder, ['test']);
     const account = { name: 'Kim', email: 'kim@example.com', password: 'correct horse' };
     const newPassword = 'another horse';
@@ -154,7 +163,8 @@ async function checkApp(folder) {
         form.append('file', new Blob(['สวัสดี']), 'บันทึก.txt');
         const upload = await call('POST', '/api/files', { body: form, token: await logIn(call) });
         assert.equal(upload.status, 201, upload.text);
-        assert.equal((await call('GET', `/api/files/${upload.json().data.id}/content`)).status, 404); // Private, unless the owner says so.
+        assert.equal((await call('GET', `/api/files/${upload.json().data.id}/content`)).status, 401); // Private, unless the owner says so.
+        assert.equal((await call('GET', `/api/public-files/${upload.json().data.id}`)).status, 404);
         fileId = upload.json().data.id;
         await checkRestart(path.join(folder, 'src/app.js'), { call, waitUntil });
         assert.deepEqual(await readNotes(call), ['สวัสดี']);

@@ -50,7 +50,7 @@ await fetch('/payments', { method: 'POST', headers: { 'Idempotency-Key': key, 'C
 | `store` | `redisIdempotency(client, { prefix, timeout })`. By default, answers are in the memory of one process and are lost when it stops |
 | `expiresIn` | How long answers are kept; `'24h'` by default |
 | `required` | With `false`, requests without a key run without protection |
-| `user` | Whose key it is, e.g. `(req) => req.session.userId`, so that nobody gets the answer of someone else. By default `req.user.sub` or `req.user.id`, or else the `Authorization` header |
+| `user` | Whose key it is, e.g. `(req) => req.session.userId`, so that nobody gets the answer of someone else. By default `req.user.sub`, `req.user.id` or `req.apiKey.id`, or else the `Authorization` header |
 | `keepAnswer` | `(status, req) => boolean`, which answers are final. By default all except 4xx |
 
 * Put it after the login, which has to set `req.user`, and after the middleware that reads the body. If your login uses cookies and does not set `req.user`, pass `user`.

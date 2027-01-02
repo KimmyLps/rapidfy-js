@@ -47,8 +47,8 @@ test('creates a project that loads, and never overwrites one', () => {
 test('every project gets secrets of its own', () => {
     run('new', 'one');
     run('new', 'two');
-    const secrets = ['one', 'two'].flatMap((name) => read(name, '.env').match(/^(?:JWT_SECRET|TWO_FACTOR_SECRET|POSTGRES_PASSWORD)=[0-9a-f]{64}$/gm));
-    expect(new Set(secrets).size).toBe(6);
+    const secrets = ['one', 'two'].flatMap((name) => read(name, '.env').match(/^(?:JWT_SECRET|TWO_FACTOR_SECRET|WEBHOOK_SECRET|POSTGRES_PASSWORD)=[0-9a-f]{64}$/gm));
+    expect(new Set(secrets).size).toBe(8);
     expect(read('one', '.env.example')).toMatch(/^JWT_SECRET=$/m);
 });
 
@@ -87,13 +87,13 @@ describe('add', () => {
         expect([status, stdout]).toEqual([0, expect.stringContaining('src/modules/order-items/order-items.routes.js')]);
         expect(add('shop', 'categories').status).toBe(0);
 
-        const table = read('shop', 'migrations/006_order_items.sql');
+        const table = read('shop', 'migrations/010_order_items.sql');
         expect(table).toContain('    title text NOT NULL,\n    due_date date,\n    "order" integer NOT NULL,\n');
-        expect(read('shop', 'migrations/007_categories.sql')).toContain('    name text NOT NULL,\n');
+        expect(read('shop', 'migrations/011_categories.sql')).toContain('    name text NOT NULL,\n');
         const check = `
             const { createApp } = require('./src/app');
             const { readConfig } = require('./src/config');
-            const app = createApp({ config: readConfig({ JWT_SECRET: 'x'.repeat(32), TWO_FACTOR_SECRET: 'y'.repeat(32), DATABASE_URL: 'postgres://localhost/test' }) });
+            const app = createApp({ config: readConfig({ JWT_SECRET: 'x'.repeat(32), TWO_FACTOR_SECRET: 'y'.repeat(32), WEBHOOK_SECRET: 'z'.repeat(32), DATABASE_URL: 'postgres://localhost/test' }) });
             console.log(app.routes().map((route) => route.method + ' ' + route.path).join());`;
         const loaded = spawnSync(process.execPath, ['-e', check], { cwd: path.join(folder, 'shop'), encoding: 'utf8' });
         expect(loaded.stderr).toBe('');
