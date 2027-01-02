@@ -1,0 +1,7 @@
+node_modules
+.env
+.data
+.files
+*.log
+# Its file depends on the version of rapidfy-js in this repository.
+package-lock.json

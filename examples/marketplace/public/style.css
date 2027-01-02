@@ -1,0 +1,61 @@
+:root {
+    color-scheme: light dark;
+    --ground: #ffffff;
+    --ink: #15201c;
+    --soft: #5a6963;
+    --line: #0b5d48;
+    --sign: #0b5d48;
+}
+@media (prefers-color-scheme: dark) {
+    :root { --ground: #0e1513; --ink: #e8efec; --soft: #9aaba4; --line: #6fc7ab; --sign: #14473a; }
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font: 1.125rem/1.55 "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
+}
+header { padding: clamp(3rem, 12vh, 7rem) clamp(1.25rem, 8vw, 7rem) 2.5rem; background: var(--sign); color: #ffffff; }
+h1 { margin: 0 0 .75rem; font-size: clamp(2.25rem, 7vw, 4.5rem); font-weight: 750; line-height: 1.05; letter-spacing: -.02em; overflow-wrap: anywhere; }
+p { max-width: 38rem; margin: 0; }
+code { font-size: .9em; overflow-wrap: anywhere; }
+main { padding: 3rem clamp(1.25rem, 8vw, 7rem) 5rem; }
+
+/* The steps are stops on one line. */
+ol { margin: 0; padding: 0; list-style: none; }
+li { position: relative; padding: 0 0 2.25rem 2.75rem; }
+li::before { content: ""; position: absolute; left: 12px; top: .75rem; bottom: -.75rem; width: 6px; background: var(--line); }
+li:last-child::before { display: none; }
+li::after { content: ""; position: absolute; left: 0; top: .15rem; width: 30px; height: 30px; background: var(--ground); border: 5px solid var(--line); border-radius: 50%; }
+h2 { margin: 0 0 .25rem; font-size: 1.375rem; line-height: 1.4; }
+li p { color: var(--soft); }
+a { color: var(--line); }
+a:focus-visible { outline: 3px solid var(--line); outline-offset: 3px; }
+
+/* The login page, and the pages that the links in emails open. */
+form { max-width: 26rem; }
+label { display: block; margin-bottom: 1rem; font-weight: 600; }
+input, button { font: inherit; border-radius: .5rem; }
+input { display: block; width: 100%; margin-top: .375rem; padding: .625rem .75rem; border: 2px solid var(--soft); background: var(--ground); color: var(--ink); }
+button { padding: .625rem 1.25rem; border: 0; background: var(--sign); color: #ffffff; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+input:focus-visible, button:focus-visible { outline: 3px solid var(--line); outline-offset: 3px; }
+form p { margin-top: 1rem; }
+.provider { display: flex; align-items: center; justify-content: center; gap: .625rem; max-width: 26rem; margin-bottom: .75rem; padding: .625rem .75rem; border: 1px solid #747775; border-radius: .5rem; background: #ffffff; color: #1f1f1f; font-weight: 500; text-decoration: none; }
+.provider img { width: 20px; height: 20px; }
+.or { max-width: 26rem; margin: 1.25rem 0; color: var(--soft); text-align: center; }
+#status:not(:empty) { margin-bottom: 1.5rem; font-weight: 600; }
+#logins { margin: 1.5rem 0 2rem; padding: 0; list-style: none; }
+#logins li { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; max-width: 34rem; padding: .75rem 0; border-top: 1px solid var(--soft); }
+#logins li::before, #logins li::after { display: none; }
+#logins span { flex: 1 1 12rem; overflow-wrap: anywhere; }
+#account h2 { margin-bottom: .75rem; }
+#account form, #recovery { margin-bottom: 2.5rem; }
+#account form p { margin: 0 0 1rem; }
+#setup-qr { display: block; margin-bottom: 1rem; border-radius: .5rem; }
+#recovery-codes { width: fit-content; margin: 1rem 0; padding: 1rem 1.25rem; border: 2px solid var(--soft); border-radius: .5rem; font-size: 1rem; line-height: 1.8; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.quiet { border: 2px solid var(--soft); background: none; color: var(--ink); padding: .5rem 1.125rem; }
+[hidden] { display: none !important; }
