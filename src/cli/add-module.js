@@ -28,6 +28,9 @@ function addToApp(source, importLine, useLine) {
         + source.slice(use.end);
 }
 
+/** The names of the tables that a migration creates. */
+const tablesIn = (sql) => [...sql.matchAll(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?(?:"?public"?\.)?"?(\w+)/gi)].map((match) => match[1].toLowerCase());
+
 /** The number after the highest one, such as '003'. */
 function nextNumber(migrations) {
     const numbers = migrations.map((file) => /^\d+/.exec(file)?.[0]).filter(Boolean);
@@ -57,14 +60,13 @@ function addModule(project, name, definitions) {
     if (twice) throw new UsageError(`The field '${twice.name}' is there twice.`);
 
     const migrations = fs.readdirSync(inProject('migrations')).filter((file) => file.endsWith('.sql'));
-    const createsTable = new RegExp(`\\bcreate\\s+table\\s+(if\\s+not\\s+exists\\s+)?("?public"?\\.)?"?${module.table}\\b`, 'i');
-    const owner = migrations.find((file) => createsTable.test(fs.readFileSync(inProject('migrations', file), 'utf8')));
+    const owner = migrations.find((file) => tablesIn(fs.readFileSync(inProject('migrations', file), 'utf8')).includes(module.table));
     if (owner || module.table === 'migrations') {
         throw new UsageError(`The database already has a table ${module.table}${owner ? `, from migrations/${owner}` : ''}. Choose another name.`);
     }
 
     const app = fs.readFileSync(inProject('src/app.js'), 'utf8');
-    if (new RegExp(`\\b${module.factory}\\b`).test(app)) {
+    if (app.match(/\w+/g)?.includes(module.factory)) {
         throw new UsageError(`src/app.js already has ${module.factory}. Choose another name.`);
     }
 

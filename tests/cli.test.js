@@ -136,13 +136,16 @@ describe('add', () => {
         expect(add('tiny', 'orders').stderr).toContain('Projects with --minimal have no modules');
     });
 
-    test('keeps the line ends of Windows, and says what to add to an app.js that was rewritten', () => {
+    test('works with files that were changed by hand', () => {
         run('new', 'other');
         const app = path.join(folder, 'other/src/app.js');
         fs.writeFileSync(app, read('other', 'src/app.js').replaceAll('\n', '\r\n'));
         add('other', 'orders');
         expect(read('other', 'src/app.js')).toContain("    app.use('/api', orderRoutes({ auth }));\r\n");
         expect(read('other', 'src/app.js')).not.toMatch(/[^\r]\n/);
+
+        fs.writeFileSync(path.join(folder, 'other/migrations/020_mine.sql'), 'create table if not exists public."Parcels" (id int);');
+        expect(add('other', 'parcels').stderr).toContain('from migrations/020_mine.sql');
 
         fs.writeFileSync(app, '// My own way');
         const { status, stdout } = add('other', 'invoices');
