@@ -36,7 +36,9 @@ test('a key can only do what its scopes say, and never what needs a login', asyn
     const { key } = await createKey(token, { scopes: ['notes:read'] });
     assert.equal((await app.call('GET', '/api/notes', { key })).status, 200);
     assert.equal((await app.call('POST', '/api/notes', { key, body: { text: 'No' } })).status, 403);
-    for (const path of ['/api/api-keys', '/api/webhooks', '/api/files']) assert.equal((await app.call('GET', path, { key })).status, 401, path);
+    for (const path of ['/api/api-keys', '/api/webhooks', '/api/audit-log', '/api/auth/me', '/api/organizations']) assert.equal((await app.call('GET', path, { key })).status, 401, path);
+    assert.equal((await app.call('GET', '/api/files', { key })).status, 403);
+    assert.equal((await app.call('GET', '/api/admin/files', { key })).status, 403);
 });
 
 test('nobody reaches the keys or the notes of someone else', async () => {
@@ -66,4 +68,22 @@ test('says which field is wrong, and limits the number of keys', async () => {
     assert.equal((await app.call('POST', '/api/api-keys', { token, body: { name: 'A', scopes: [] } })).status, 400);
     for (let i = 0; i < 20; i++) await createKey(token);
     assert.equal((await app.call('POST', '/api/api-keys', { token, body: { name: 'A', scopes: ['notes:read'] } })).status, 409);
+});
+
+test('a new key takes the place of an old one, which goes on working for some hours', async () => {
+    const { token } = await app.register();
+    const old = await createKey(token, { scopes: ['notes:read'], expiresInDays: 90 });
+    const replace = (id, body) => app.call('POST', `/api/api-keys/${id}/replace`, { token, body });
+    const { status, body: { data: next } } = await replace(old.id);
+    assert.equal(status, 201);
+    assert.deepEqual([next.name, next.scopes], [old.name, old.scopes]);
+    assert.ok(Math.abs(new Date(next.expiresAt) - new Date(old.expiresAt)) < 60_000);
+    for (const { key } of [old, next]) assert.equal((await app.call('GET', '/api/notes', { key })).status, 200);
+    const { data } = (await app.call('GET', '/api/api-keys', { token })).body;
+    const hours = (new Date(data.find(({ id }) => id === old.id).expiresAt) - Date.now()) / 3_600_000;
+    assert.ok(hours > 23.9 && hours < 24.1, String(hours));
+    assert.equal((await replace(old.id)).status, 404); // Only once.
+
+    const last = (await replace(next.id, { hours: 0 })).body.data;
+    assert.deepEqual(await Promise.all([next, last].map(async ({ key }) => (await app.call('GET', '/api/notes', { key })).status)), [401, 200]);
 });

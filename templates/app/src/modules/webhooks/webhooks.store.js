@@ -1,33 +1,37 @@
 'use strict';
 
 const { sql, table } = require('rapidfy-js');
+const { ownerColumns } = require('../../owner');
 
-const webhooks = table('webhooks', { camelCase: true, columns: ['id', 'url', 'events', 'secretVersion', 'disabledAt', 'lastSuccessAt', 'createdAt'] });
+const webhooks = table('webhooks', { camelCase: true, columns: ['id', 'url', 'events', 'secretVersion', 'oldSecretUntil', 'createdBy', 'disabledAt', 'lastSuccessAt', 'createdAt'] });
 const deliveries = table('webhook_deliveries', {
     camelCase: true,
     columns: ['id', 'type', 'status', 'attempts', 'answerStatus', 'error', 'nextAttemptAt', 'deliveredAt', 'createdAt'],
 });
 
 // ----------------------------------------------------
-// For the owner: an object with a column, such as { userId }
+// For the owner, { type, id }. Changes run in a transaction, tx.
 // ----------------------------------------------------
 
-const list = (owner) => webhooks.find({ where: owner, orderBy: { createdAt: 'desc' } });
+const list = (owner) => webhooks.find({ where: ownerColumns(owner), orderBy: { createdAt: 'desc' } });
 
-const count = (owner) => webhooks.count(owner);
+const count = (owner) => webhooks.count(ownerColumns(owner));
 
-const find = (owner, id) => webhooks.first({ ...owner, id });
+const find = (owner, id) => webhooks.first({ ...ownerColumns(owner), id });
 
-const create = (owner, { url, events }) => webhooks.insert({ ...owner, url, events });
+const create = (owner, { url, events, createdBy }, tx) => tx.table(webhooks).insert({ ...ownerColumns(owner), url, events, createdBy });
 
-const update = (owner, id, { url, events, isActive }) => webhooks.updateOne({ ...owner, id }, {
+const update = (owner, id, { url, events, isActive }, tx) => tx.table(webhooks).updateOne({ ...ownerColumns(owner), id }, {
     url, events, disabledAt: isActive === undefined ? undefined : isActive ? null : new Date(),
 });
 
-const renewSecret = (owner, id) => webhooks.updateOne({ ...owner, id }, { secretVersion: sql`secret_version + 1` });
+/** The old secret also signs for some hours, so that the receiver can change to the new one at any time until then. */
+const renewSecret = (owner, id, hours, tx) => tx.table(webhooks).updateOne({ ...ownerColumns(owner), id }, {
+    secretVersion: sql`secret_version + 1`, oldSecretUntil: hours === 0 ? null : sql`now() + ${hours}::int * interval '1 hour'`,
+});
 
 /** Returns how many were deleted: 1 or 0. */
-const remove = (owner, id) => webhooks.delete({ ...owner, id });
+const remove = (owner, id, tx) => tx.table(webhooks).delete({ ...ownerColumns(owner), id });
 
 // These need the id of a webhook that find() has returned to its owner.
 
@@ -45,10 +49,14 @@ const restart = (webhookId, id) => deliveries.updateOne({ webhookId, id }, { sta
 // For the sender
 // ----------------------------------------------------
 
-/** Adds a delivery for each webhook of the owner that wants this event, and returns their ids. */
+/** Adds a delivery for each webhook of the owner, and of the application itself, that wants this event. Returns their ids. */
 async function addDeliveries(owner, type, body, tx) {
     const [hooks, all] = tx ? [tx.table(webhooks), tx.table(deliveries)] : [webhooks, deliveries];
-    const found = await hooks.find({ where: [{ ...owner, disabledAt: null }, sql`${type} = ANY(events)`], columns: ['id'] });
+    const { ownerType, ownerId } = ownerColumns(owner);
+    const found = await hooks.find({
+        where: [{ disabledAt: null }, sql`${type} = ANY(events)`, sql`(owner_type = ${ownerType} AND owner_id = ${ownerId} OR owner_type = 'app')`],
+        columns: ['id'],
+    });
     const ids = [];
     for (const { id: webhookId } of found) ids.push((await all.insert({ webhookId, type, body })).id);
     return ids;
@@ -65,7 +73,7 @@ async function claim(id) {
         WHERE delivery.id = ${id} AND delivery.status = 'waiting' AND delivery.next_attempt_at <= now()
             AND webhooks.id = delivery.webhook_id AND webhooks.disabled_at IS NULL
         RETURNING delivery.id, delivery.body, delivery.attempts, webhooks.id AS "webhookId", webhooks.url,
-            webhooks.secret_version AS "secretVersion"`;
+            webhooks.secret_version AS "secretVersion", coalesce(webhooks.old_secret_until > now(), false) AS "hasOldSecret"`;
     return delivery;
 }
 
@@ -82,14 +90,14 @@ const fail = ({ id }, { answerStatus = null, error, minutes }) => deliveries.upd
     nextAttemptAt: minutes === undefined ? null : sql`now() + ${minutes}::float * interval '1 minute'`,
 });
 
-/** Turns a webhook off. With a delivery, only if nothing has arrived since that one was created. Returns whether it did. */
-async function disable(webhookId, deliveryId = null) {
-    const { length } = await sql`
+/** Turns a webhook off. With a delivery, only if nothing has arrived since that one was created. Returns it if it did. */
+async function disable(webhookId, deliveryId, tx) {
+    const [webhook] = await tx.sql`
         UPDATE webhooks SET disabled_at = now()
         WHERE id = ${webhookId} AND disabled_at IS NULL AND (${deliveryId}::uuid IS NULL OR last_success_at IS NULL
             OR last_success_at < (SELECT created_at FROM webhook_deliveries WHERE id = ${deliveryId}))
-        RETURNING id`;
-    return length > 0;
+        RETURNING url, owner_type AS "ownerType", owner_id AS "ownerId"`;
+    return webhook;
 }
 
 /** The ids of deliveries whose time has come. */

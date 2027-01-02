@@ -43,7 +43,7 @@ curl https://www.example.com/orders -H "X-API-Key: shop_4fT9..."
 * **Store the hash, never the key.** Whoever gets a copy of the table cannot use it. A key is random and long, so this needs no slow hash like a password does.
 * **Delete the entry to stop a key.** `find` runs for every request, so it works at once.
 * **A key is not a login.** `auth.requireLogin` does not accept it, so routes that create keys or change a password stay closed.
-* **Check whose data it is.** A scope says what a key may do, and `req.apiKey` says for whom: put its owner into every query. If the owner is a shop with several admins, see [Shops with several admins](shops.md).
+* **Check whose data it is.** A scope says what a key may do, and `req.apiKey` says for whom: put its owner into every query. For keys of a company or a team, which go on working when their creator leaves, see [Organizations, roles and owners](organizations.md).
 * Use keys between servers. In a web page, everybody can read them.
 * `app.docs()` shows a lock at these routes and a field for the key. [`cache.route()`](cache.md) does not keep their answers, unless you set `user`, and [`idempotency()`](time-limits.md#repeated-requests) keeps the answers of each `req.apiKey.id` apart.
 * To limit each key, put this after the check: `rateLimit({ max: 600, key: (req) => req.apiKey.id })`.

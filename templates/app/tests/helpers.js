@@ -56,6 +56,13 @@ async function startApp(env = {}) {
         return { ...account, ...body.data };
     }
 
+    /** Registers, and opens the link in the email. */
+    async function registerConfirmed() {
+        const user = await register();
+        await call('POST', '/api/auth/verify-email', { body: { token: (await mail(user.email, '/verify-email.html')).token } });
+        return user;
+    }
+
     /** Waits for an email, removes it from the list, and returns it with the token of its link. */
     async function mail(to, page) {
         for (const end = Date.now() + 5000; Date.now() < end; await sleep(10)) {
@@ -75,7 +82,7 @@ async function startApp(env = {}) {
     /** The names of the files in the storage. */
     const storedFiles = () => fs.readdirSync(filesFolder);
 
-    return { url, call, register, mail, mails, storedFiles, stop };
+    return { url, call, register, registerConfirmed, mail, mails, filesFolder, storedFiles, stop };
 }
 
 module.exports = { startApp };

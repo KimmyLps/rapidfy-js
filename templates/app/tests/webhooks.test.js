@@ -10,6 +10,7 @@ const { startApp } = require('./helpers');
 
 const { sql } = rapidfyJs;
 let app;
+const mails = []; // Of the jobs that a test runs itself.
 before(async () => { app = await startApp(); });
 after(() => app.stop());
 
@@ -83,7 +84,7 @@ test('tries again when the receiver fails, with the same id', async (t) => {
 
     // What the job does every minute, without waiting for it.
     const jobs = rapidfyJs.jobs();
-    const { sendDue } = createWebhooks({ jobs, config: { webhookSecret: 'a-third-one-for-tests-a-third-one-for-tests', isProduction: false } });
+    const { sendDue } = createWebhooks({ jobs, mailer: { send: async (mail) => { mails.push(mail); } }, config: { webhookSecret: 'a-third-one-for-tests-a-third-one-for-tests', isProduction: false } });
     await jobs.start();
     t.after(() => jobs.stop());
     await sendDue();
@@ -117,11 +118,11 @@ test('with a transaction, only what was saved is sent', async (t) => {
     const { token, user } = await app.register();
     await addWebhook(token, receiver);
     const jobs = rapidfyJs.jobs();
-    const webhooks = createWebhooks({ jobs, config: { webhookSecret: 'a-third-one-for-tests-a-third-one-for-tests', isProduction: false } });
+    const webhooks = createWebhooks({ jobs, mailer: { send: async (mail) => { mails.push(mail); } }, config: { webhookSecret: 'a-third-one-for-tests-a-third-one-for-tests', isProduction: false } });
     await jobs.start();
     t.after(() => jobs.stop());
     const run = (number, fails) => rapidfyJs.transaction(async (client, tx) => {
-        await webhooks.emit({ userId: user.id }, 'note.created', { number }, { tx });
+        await webhooks.emit({ type: 'user', id: user.id }, 'note.created', { number }, { tx });
         if (fails) throw new Error('Undo');
     });
     await assert.rejects(run(1, true), /Undo/);
@@ -132,21 +133,24 @@ test('with a transaction, only what was saved is sent', async (t) => {
 
 test('stops when the receiver says that it is gone', async (t) => {
     const receiver = await startReceiver(t);
-    const { token } = await app.register();
+    const { token, email } = await app.registerConfirmed();
     const { id } = await addWebhook(token, receiver);
     receiver.statuses = [410];
     await app.call('POST', `/api/webhooks/${id}/test`, { token });
     await delivery(token, id, 'failed');
     await until(async () => !(await app.call('GET', `/api/webhooks/${id}`, { token })).body.data.isActive);
     assert.equal(receiver.received[0].type, 'test');
+    assert.ok((await app.mail(email, receiver.url)).subject.includes('turned off'));
+    const [entry] = (await app.call('GET', '/api/audit-log', { token })).body.data;
+    assert.deepEqual([entry.action, entry.actorType, entry.targetId], ['webhook.turned_off', 'system', id]);
 });
 
-test('a new secret replaces the old one, and only the first answer shows it', async (t) => {
+test('a new secret replaces the old one, at once if it has leaked', async (t) => {
     const receiver = await startReceiver(t);
     const { token } = await app.register();
     const { id, secret } = await addWebhook(token, receiver);
     assert.equal((await app.call('GET', `/api/webhooks/${id}`, { token })).body.data.secret, undefined);
-    const renewed = (await app.call('POST', `/api/webhooks/${id}/secret`, { token })).body.data.secret;
+    const renewed = (await app.call('POST', `/api/webhooks/${id}/secret`, { token, body: { hours: 0 } })).body.data.secret;
     assert.notEqual(renewed, secret);
     await app.call('POST', `/api/webhooks/${id}/test`, { token });
     assert.equal((await delivery(token, id, 'waiting')).answerStatus, 401); // The receiver still has the old one.
@@ -165,4 +169,20 @@ test('nobody reaches the webhooks of someone else', async (t) => {
         assert.equal((await app.call(method, `/api/webhooks/${id}${path}`, { body })).status, 401, `${method} ${path}`);
     }
     assert.equal((await app.call('GET', '/api/webhooks', { token })).body.data[0].isActive, true);
+});
+
+test('with a new secret, the old one is good for some hours too', async (t) => {
+    const receiver = await startReceiver(t);
+    const { token } = await app.register();
+    const { id, secret } = await addWebhook(token, receiver);
+    const renewed = (await app.call('POST', `/api/webhooks/${id}/secret`, { token })).body.data.secret;
+    for (const [i, known] of [secret, renewed].entries()) {
+        receiver.secret = known;
+        await app.call('POST', `/api/webhooks/${id}/test`, { token });
+        await until(() => receiver.received.length === i + 1);
+    }
+    await sql`UPDATE webhooks SET old_secret_until = now() WHERE id = ${id}`;
+    receiver.secret = secret;
+    await app.call('POST', `/api/webhooks/${id}/test`, { token });
+    assert.equal((await delivery(token, id, 'waiting')).answerStatus, 401);
 });

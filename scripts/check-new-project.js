@@ -121,8 +121,8 @@ function followGuide(folder, name, number) {
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, code);
     }
-    for (const [line, list] of guide.matchAll(/^const (SCOPES|EVENTS) = .+$/gm)) {
-        change(list === 'SCOPES' ? 'src/modules/api-keys/access.js' : 'src/modules/webhooks/webhooks.sender.js', (source) => source.replace(new RegExp(`^const ${list} = .+$`, 'm'), () => line));
+    for (const [, file, list, lines] of guide.matchAll(/^\/\/ (\S+), in (\w+)\n((?: {4}.+\n)+)/gm)) {
+        change(file, (source) => source.replace(new RegExp(`^const ${list} = [[{]`, 'm'), (start) => `${start}\n${lines}`));
     }
     const [, load, use] = guide.match(/next to the others[^`]*\n\n```javascript\n([^]+?)\n\n([^]+?)\n```/);
     change('src/app.js', (source) => source.replace('const { createLimiter }', (line) => `${load}\n${line}`)
@@ -132,7 +132,7 @@ function followGuide(folder, name, number) {
 async function checkApp(folder) {
     await run(folder, ['exec', '--', 'rapidfy-js', 'add', 'order-items', 'title:string', 'price:integer', 'paid:boolean', 'dueDate:date', 'note:text:optional']);
     followGuide(folder, 'shared-pictures.md', 900);
-    followGuide(folder, 'shops.md', 901);
+    followGuide(folder, 'organizations.md', 901);
     await run(folder, ['test']);
     const account = { name: 'Kim', email: 'kim@example.com', password: 'correct horse' };
     const newPassword = 'another horse';
@@ -163,7 +163,8 @@ async function checkApp(folder) {
         form.append('file', new Blob(['สวัสดี']), 'บันทึก.txt');
         const upload = await call('POST', '/api/files', { body: form, token: await logIn(call) });
         assert.equal(upload.status, 201, upload.text);
-        assert.equal((await call('GET', `/api/files/${upload.json().data.id}/content`)).status, 404); // Private, unless the owner says so.
+        assert.equal((await call('GET', `/api/files/${upload.json().data.id}/content`)).status, 401); // Private, unless the owner says so.
+        assert.equal((await call('GET', `/api/public-files/${upload.json().data.id}`)).status, 404);
         fileId = upload.json().data.id;
         await checkRestart(path.join(folder, 'src/app.js'), { call, waitUntil });
         assert.deepEqual(await readNotes(call), ['สวัสดี']);

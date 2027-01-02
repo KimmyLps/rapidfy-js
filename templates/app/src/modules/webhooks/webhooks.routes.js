@@ -1,26 +1,23 @@
 'use strict';
 
 const rapidfyJs = require('rapidfy-js');
+const { limitsOf } = require('../../limits');
+const audit = require('../audit-log/audit-log.store');
 const { EVENTS } = require('./webhooks.sender');
 const store = require('./webhooks.store');
-
-const MAX_WEBHOOKS = 10;
 
 const params = { id: 'required|uuid' };
 const deliveryParams = { ...params, deliveryId: 'required|uuid' };
 const eachEvent = ['required', `in:${EVENTS.join(',')}`];
 
-/**
- * Addresses that hear about events. They belong to the user, unless the options say something else, such as a shop with several admins:
- *   webhookRoutes({ auth, limit, webhooks, prefix: '/shops/:shopId/webhooks', guards: [requireMember], ownerOf: (req) => ({ shopId: req.shop.id }) })
- */
-function webhookRoutes({ auth, limit, webhooks, prefix = '/webhooks', guards = [], ownerOf = (req) => ({ userId: req.user.sub }) }) {
+/** Addresses that hear about events. `guards` from src/access.js say who manages them, and whose events they get. */
+function webhookRoutes({ prefix = '/webhooks', guards, limit, webhooks }) {
     const router = rapidfyJs.Router({ prefix, tags: ['Webhooks'] });
-    router.use(auth.requireLogin, ...guards);
+    router.use(guards);
     // Nobody can use this server to flood another one.
-    const limitSending = limit('webhook-test', 20, { key: (req) => req.user.sub });
+    const limitSending = limit('webhook-test', 20, { key: (req) => req.actor.id });
 
-    const findOwn = async (req) => found(await store.find(ownerOf(req), req.valid.params.id));
+    const findOwn = async (req) => found(await store.find(req.owner, req.valid.params.id));
 
     function checkUrl(url) {
         const problem = url !== undefined && webhooks.checkUrl(url);
@@ -28,7 +25,7 @@ function webhookRoutes({ auth, limit, webhooks, prefix = '/webhooks', guards = [
     }
 
     router.get('/', { summary: 'List the webhooks' }, async (req, res) => {
-        res.json({ data: (await store.list(ownerOf(req))).map(show) });
+        res.json({ data: (await store.list(req.owner)).map(show) });
     });
 
     router.post('/', {
@@ -39,9 +36,11 @@ function webhookRoutes({ auth, limit, webhooks, prefix = '/webhooks', guards = [
     }, async (req, res) => {
         const { url, events } = req.valid.body;
         checkUrl(url);
-        const owner = ownerOf(req);
-        if (await store.count(owner) >= MAX_WEBHOOKS) throw new rapidfyJs.HttpError(409, `There can be ${MAX_WEBHOOKS} webhooks. Delete one first.`);
-        const webhook = await store.create(owner, { url, events: [...new Set(events)] });
+        const { webhooks: max } = await limitsOf(req.owner);
+        if (await store.count(req.owner) >= max) throw new rapidfyJs.HttpError(409, `There can be ${max} webhooks. Delete one first.`);
+        const webhook = await audit.record(req, 'webhook.created',
+            (tx) => store.create(req.owner, { url, events: [...new Set(events)], createdBy: req.user.sub }, tx),
+            ({ id }) => ({ targetId: id, details: { url, events } }));
         res.set('Cache-Control', 'no-store').status(201).json({ data: { ...show(webhook), secret: webhooks.secretOf(webhook) } });
     });
 
@@ -57,7 +56,10 @@ function webhookRoutes({ auth, limit, webhooks, prefix = '/webhooks', guards = [
     }, async (req, res) => {
         const { url, events, isActive } = req.valid.body;
         checkUrl(url);
-        res.json({ data: show(found(await store.update(ownerOf(req), req.valid.params.id, { url, events: events && [...new Set(events)], isActive }))) });
+        const webhook = await audit.record(req, 'webhook.changed',
+            (tx) => store.update(req.owner, req.valid.params.id, { url, events: events && [...new Set(events)], isActive }, tx),
+            ({ id }) => ({ targetId: id, details: req.valid.body }));
+        res.json({ data: show(found(webhook)) });
     });
 
     router.delete('/:id', {
@@ -65,17 +67,20 @@ function webhookRoutes({ auth, limit, webhooks, prefix = '/webhooks', guards = [
         schema: { params },
         responses: { 204: 'Deleted', 404: 'There is no such webhook' },
     }, async (req, res) => {
-        found(await store.remove(ownerOf(req), req.valid.params.id));
+        const { id, url } = await findOwn(req);
+        await audit.record(req, 'webhook.deleted', (tx) => store.remove(req.owner, id, tx), () => ({ targetId: id, details: { url } }));
         res.sendStatus(204);
     });
 
     router.post('/:id/secret', {
-        summary: 'Replace the secret',
-        description: 'The old one is not used any more. What the receiver refuses until it has the new one is sent again later.',
-        schema: { params },
+        summary: 'Replace the secret without an interruption',
+        description: 'For 24 hours, or as many as you say, each request has a signature with the old secret too. If it has leaked, say 0.',
+        schema: { params, body: { hours: 'integer|between:0,720' } },
         responses: { 200: 'The webhook with its new secret', 404: 'There is no such webhook' },
     }, async (req, res) => {
-        const webhook = found(await store.renewSecret(ownerOf(req), req.valid.params.id));
+        const { hours = 24 } = req.valid.body;
+        const webhook = found(await audit.record(req, 'webhook.secret_replaced',
+            (tx) => store.renewSecret(req.owner, req.valid.params.id, hours, tx), ({ id, url }) => ({ targetId: id, details: { url, hours } })));
         res.set('Cache-Control', 'no-store').json({ data: { ...show(webhook), secret: webhooks.secretOf(webhook) } });
     });
 
@@ -130,6 +135,6 @@ function active(webhook) {
     return webhook;
 }
 
-const show = ({ id, url, events, disabledAt, lastSuccessAt, createdAt }) => ({ id, url, events, isActive: !disabledAt, lastSuccessAt, createdAt });
+const show = ({ disabledAt, secretVersion, ...webhook }) => ({ ...webhook, isActive: !disabledAt });
 
 module.exports = { webhookRoutes };

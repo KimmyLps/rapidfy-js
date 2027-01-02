@@ -1,33 +1,47 @@
 'use strict';
 
 const { sql, table } = require('rapidfy-js');
+const { ownerColumns } = require('../../owner');
 
-const files = table('files', { camelCase: true, columns: ['id', 'name', 'type', 'size', 'isPublic', 'createdAt'] });
+const files = table('files', { camelCase: true, columns: ['id', 'name', 'type', 'size', 'isPublic', 'createdBy', 'createdAt'] });
+const stored = ['id', 'name', 'type', 'storageKey', 'createdBy']; // With storageKey, which clients have no use for.
 
-// Every query names the owner, so nobody can reach the files of someone else. Only findOpen() also finds public ones.
+// Every query has the owner, { type, id }, so nobody can reach the files of someone else. Only findPublic() needs none.
 
 /** Returns { rows, total, page, limit }. */
-const list = (userId, { page, limit }) => files.paginate({ where: { userId }, orderBy: { createdAt: 'desc' }, page, limit });
+const list = (owner, { page, limit }) => files.paginate({ where: ownerColumns(owner), orderBy: { createdAt: 'desc' }, page, limit });
 
-const find = (userId, id) => files.first({ id, userId });
+const find = (owner, id) => files.first({ ...ownerColumns(owner), id });
 
-/** With storageKey, which clients have no use for. */
-const findStored = (userId, id) => files.first({ id, userId }, { columns: ['id', 'storageKey'] });
+const findStored = (owner, id) => files.first({ ...ownerColumns(owner), id }, { columns: stored });
 
-/** A file that this user may open. Without a user, only a public one. */
-const findOpen = (userId, id) => files.first(
-    [{ id }, userId ? sql`(is_public OR user_id = ${userId})` : { isPublic: true }],
-    { columns: ['name', 'type', 'isPublic', 'storageKey'] },
-);
+const findPublic = (id) => files.first([
+    { id, isPublic: true },
+    sql`NOT EXISTS (SELECT 1 FROM organizations WHERE owner_type = 'organization' AND organizations.id::text = owner_id AND deleted_at IS NOT NULL)`,
+], { columns: stored });
 
-const create = (userId, { name, type, size, isPublic, storageKey }) => files.insert({ userId, name, type, size, isPublic, storageKey });
+const create = (owner, { name, type, size, isPublic, storageKey, createdBy }) => files.insert({
+    ...ownerColumns(owner), name, type, size, isPublic, storageKey, createdBy,
+});
 
-const update = (userId, id, { isPublic }) => files.updateOne({ id, userId }, { isPublic });
+const update = (owner, id, { isPublic }, tx) => tx.table(files).updateOne({ ...ownerColumns(owner), id }, { isPublic });
 
 /** Returns how many were deleted: 1 or 0. */
-const remove = (userId, id) => files.delete({ id, userId });
+const remove = (owner, id, tx) => tx.table(files).delete({ ...ownerColumns(owner), id });
 
-/** How many bytes all files of a user have. */
-const usedBytes = async (userId) => Number((await sql`SELECT coalesce(sum(size), 0) AS bytes FROM files WHERE user_id = ${userId}`)[0].bytes);
+/** How many bytes all files of an owner have. */
+async function usedBytes(owner) {
+    const { ownerType, ownerId } = ownerColumns(owner);
+    return Number((await sql`SELECT coalesce(sum(size), 0) AS bytes FROM files WHERE owner_type = ${ownerType} AND owner_id = ${ownerId}`)[0].bytes);
+}
 
-module.exports = { list, find, findStored, findOpen, create, update, remove, usedBytes };
+/** Removes the content of a file from the storage, after its row was deleted. If this fails, the job tries again. */
+async function removeContent(storageKey, storage) {
+    await storage.remove(storageKey);
+    await sql`DELETE FROM files_to_remove WHERE storage_key = ${storageKey}`;
+}
+
+/** The content that is still in the storage, although the row is gone. */
+const findContentToRemove = async () => (await sql`SELECT storage_key AS "storageKey" FROM files_to_remove LIMIT 1000`).map(({ storageKey }) => storageKey);
+
+module.exports = { list, find, findStored, findPublic, create, update, remove, usedBytes, removeContent, findContentToRemove };

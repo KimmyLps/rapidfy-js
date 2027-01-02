@@ -2,14 +2,17 @@
 
 const path = require('path');
 const rapidfyJs = require('rapidfy-js');
+const { createAccess } = require('./access');
 const { createAuth, createTwoFactor } = require('./auth');
 const { healthRoutes } = require('./health');
 const { createJobs } = require('./jobs');
 const { accountRoutes } = require('./modules/accounts/accounts.routes');
-const { createAccess } = require('./modules/api-keys/access');
 const { apiKeyRoutes } = require('./modules/api-keys/api-keys.routes');
-const { fileRoutes } = require('./modules/files/files.routes');
+const { auditLogRoutes } = require('./modules/audit-log/audit-log.routes');
+const { defineFileJobs } = require('./modules/files/files.jobs');
+const { fileRoutes, publicFileRoutes } = require('./modules/files/files.routes');
 const { noteRoutes } = require('./modules/notes/notes.routes');
+const { organizationRoutes } = require('./modules/organizations/organizations.routes');
 const { socialLoginRoutes } = require('./modules/social-login/social-login.routes');
 const { createLogIn } = require('./modules/two-factor/log-in');
 const { twoFactorRoutes } = require('./modules/two-factor/two-factor.routes');
@@ -30,8 +33,17 @@ function createApp({ config, mailer, redis = null }) {
     const storage = createStorage(config);
     const jobs = createJobs(redis);
     app.register(jobs); // Runs them while the application runs.
-    const access = createAccess({ auth });
-    const webhooks = createWebhooks({ jobs, config });
+    defineFileJobs({ jobs, storage });
+    const access = createAccess({ auth, config });
+    const webhooks = createWebhooks({ jobs, mailer, config });
+
+    /** What every kind of owner can have. `guard` is a function from src/access.js that says who gets in. */
+    function addOwned(prefix, guard) {
+        app.use('/api', fileRoutes({ prefix: `${prefix}/files`, guards: guard('files'), limit, storage, webhooks }));
+        app.use('/api', apiKeyRoutes({ prefix: `${prefix}/api-keys`, guards: guard('api-keys'), access }));
+        app.use('/api', webhookRoutes({ prefix: `${prefix}/webhooks`, guards: guard('webhooks'), limit, webhooks }));
+        app.use('/api', auditLogRoutes({ prefix: `${prefix}/audit-log`, guards: guard('audit-log') }));
+    }
 
     // Runs for every request, in this order.
     app.use(rapidfyJs.requestId());
@@ -48,9 +60,11 @@ function createApp({ config, mailer, redis = null }) {
     app.use('/api', accountRoutes({ auth, logIn, limit, jobs, mailer, config }));
     app.use('/api', socialLoginRoutes({ auth, logIn, limit, jobs, mailer, config }));
     app.use('/api', twoFactorRoutes({ auth, twoFactor, limit, jobs, mailer, config }));
-    app.use('/api', fileRoutes({ auth, limit, storage }));
-    app.use('/api', apiKeyRoutes({ auth, access }));
-    app.use('/api', webhookRoutes({ auth, limit, webhooks }));
+    app.use('/api', organizationRoutes({ access, limit, jobs, mailer, config }));
+    app.use('/api', publicFileRoutes({ storage }));
+    addOwned('', access.user);
+    addOwned('/organizations/:organizationId', access.organization);
+    addOwned('/admin', access.app); // For the application itself.
     app.use('/api', noteRoutes({ access, webhooks }));
 
     if (config.docs) app.docs({ info: { title: '{{name}}', version: '1.0.0' } });

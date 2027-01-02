@@ -36,7 +36,7 @@ Build the departure board of a railway station, from one file to an application 
 * [Login and roles](login.md): tokens, refresh tokens, logout, Google and GitHub, two-step login
 * [API keys](api-keys.md): let other systems call the API
 * [Webhooks](webhooks.md): tell other systems what happened, and check what they send
-* [Shops with several admins](shops.md): keys, webhooks and orders that belong to a shop
+* [Organizations, roles and owners](organizations.md): teams and companies that share files, keys and webhooks, and owners of your own
 * [WebSocket](websocket.md): rooms, and several servers
 
 ## Run it
