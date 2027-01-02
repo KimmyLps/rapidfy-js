@@ -10,6 +10,7 @@ RapidfyJS has four dependencies. Each one reads a format that is easy to get wro
 | YAML files for the documentation | [`yaml`](https://www.npmjs.com/package/yaml) |
 | JWT, refresh tokens, signed cookies | Own code with HMAC SHA-256 from `node:crypto`. Signatures are compared with `timingSafeEqual` |
 | Login with Google and GitHub | Own code with `fetch()`: the authorization code flow of OAuth 2.0 with PKCE |
+| Two-step login | Own code for the codes (TOTP, RFC 6238) and the QR code. The keys are encrypted with AES-256-GCM from `node:crypto` |
 | Passwords | scrypt from `node:crypto`, with settings that OWASP recommends |
 | Routing, validation, CORS, rate limits, static files, cache, jobs, idempotency | Own code |
 | Traces and metrics | Own code. It sends the OTLP and Prometheus formats, without the OpenTelemetry SDK |

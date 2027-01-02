@@ -159,7 +159,7 @@ test('only logins with keys are there', async () => {
     assert.deepEqual((await app.call('GET', '/api/auth/social')).body.data, ['google', 'github']);
     assert.equal((await app.call('GET', '/api/auth/social/other/start')).status, 400);
 
-    const env = { DATABASE_URL: 'postgres://localhost/app', JWT_SECRET: 'x'.repeat(32) };
+    const env = { DATABASE_URL: 'postgres://localhost/app', JWT_SECRET: 'x'.repeat(32), TWO_FACTOR_SECRET: 'y'.repeat(32) };
     assert.deepEqual(readConfig(env).socialLogins, {});
     assert.throws(() => readConfig({ ...env, GOOGLE_CLIENT_ID: 'a' }), /GOOGLE_CLIENT_SECRET is missing/);
     assert.throws(() => readConfig({ ...env, ...keys, NODE_ENV: 'production' }), /APP_URL is missing/);

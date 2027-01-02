@@ -14,6 +14,7 @@ async function startApp(env = {}) {
         DATABASE_POOL_SIZE: process.env.DATABASE_POOL_SIZE,
         DATABASE_PREPARE: process.env.DATABASE_PREPARE,
         JWT_SECRET: 'only-for-tests-only-for-tests-only-for-tests',
+        TWO_FACTOR_SECRET: 'another-one-for-tests-another-one-for-tests',
         LOG_LEVEL: 'silent',
         RATE_LIMIT: '100000',
         LOGIN_RATE_LIMIT: '100000',

@@ -18,6 +18,7 @@ my-app/
     modules/
       accounts/      Register, log in, log out, confirm the email address, reset the password
       social-login/  Log in with Google and GitHub
+      two-factor/    Two-step login with codes from an app
       notes/         An example with an owner for each entry
   migrations/        Changes to the tables, in order
   public/            Files for the browser
@@ -48,7 +49,7 @@ npm test
 | --- | --- |
 | `src/modules/orders/orders.routes.js` | Routes to list, add, show, change and delete orders, with a rule for each field |
 | `src/modules/orders/orders.store.js` | The queries. Every user reaches only their own orders |
-| `migrations/004_orders.sql` | The table, with the next free number |
+| `migrations/005_orders.sql` | The table, with the next free number |
 | `tests/orders.test.js` | Tests for all routes |
 
 It also adds the routes to `src/app.js`, so they are at `/api/orders` and in the documentation. The files are yours: change what you need. If a file, a table or a name exists already, the command says so and changes nothing.
@@ -140,9 +141,43 @@ The last row protects accounts. Google and GitHub check other addresses only onc
 
 To add this to a project from before, create a new one next to it and copy `src/modules/social-login`, the pages `login.html`, `login.js`, the two logos and `003_social_logins.sql`, with the next free number. Compare `app.js`, `config.js`, `compose.yaml` and `style.css`. To leave it out of a new project, delete the module and its two lines in `app.js`.
 
+## Two-step login
+
+Users can turn on a second step at `/login.html`: after the password, they enter a code from an app such as Google Authenticator. They need a confirmed email address first. There is nothing to set up, because `npx rapidfy-js new` has put a `TWO_FACTOR_SECRET` into `.env`.
+
+| Route | |
+| --- | --- |
+| `GET /api/auth/two-factor` | Whether it is on, and how many recovery codes are left |
+| `POST /api/auth/two-factor/setup` | Checks the password, and answers with a QR code for the app. Changes nothing yet |
+| `POST /api/auth/two-factor/enable` | Turns it on with a first code, and answers with 10 recovery codes and new tokens. All other logins end |
+| `POST /api/auth/two-factor/login` | Finishes a login with the `challenge` and a code |
+| `POST /api/auth/two-factor/recovery-codes` | Replaces the recovery codes. Needs a code |
+| `POST /api/auth/two-factor/disable` | Turns it off. Needs a code |
+
+If an account needs a code, `/api/auth/login` and the login with Google or GitHub answer with `{ "data": { "challenge": "..." } }` instead of the user and tokens. Send it with the code to `/two-factor/login` within 5 minutes. Wherever a code is needed, a recovery code works too, once.
+
+| Together with | |
+| --- | --- |
+| Google and GitHub | They replace the password, and not the code. An account without a password needs none for the setup |
+| A new password by email | Changes only the password. The next login still needs a code, so access to the mailbox is not enough |
+| Logins that are open | Go on when they refresh their tokens, without another code |
+
+* An account gets 5 codes in 15 minutes, right or wrong. `limitCodes` in `two-factor.routes.js` has the numbers.
+* The owner gets an email when it is turned on or off, when there are new recovery codes, and when one was used for a login.
+* Keep a copy of `TWO_FACTOR_SECRET`, apart from the backups of the database. Without it, people can only log in with a recovery code.
+* Someone who has lost the phone and the recovery codes needs your help. Make sure who it is, and then turn it off in the database. Deleting the row also makes the old recovery codes useless:
+
+```sql
+DELETE FROM two_factor WHERE user_id = (SELECT id FROM users WHERE email = 'kim@example.com');
+```
+
+If you add another way to log in, end it with `logIn(userId)` from `src/modules/two-factor/log-in.js`, as the others do. With `auth.login()`, it would skip the code.
+
+To add this to a project from before, create a new one next to it and copy `src/modules/two-factor`, `public/two-factor.js`, `tests/two-factor.test.js` and `004_two_factor.sql`, with the next free number. Add a `TWO_FACTOR_SECRET` to `.env`, and compare `auth.js`, `app.js`, `config.js`, `compose.yaml`, the two other modules for logins, `login.html`, `login.js`, `style.css` and `tests/helpers.js`.
+
 ## Before the first users
 
-* Create new values for `JWT_SECRET` and the database password on the server. `.env.example` explains every setting.
+* Create new values for `JWT_SECRET`, `TWO_FACTOR_SECRET` and the database password on the server. `.env.example` explains every setting.
 * Set `SMTP_URL`, `MAIL_FROM` and `APP_URL`. Without a mail server, the server sends no emails and says so when it starts.
 * Set `REDIS_URL`. Without it, logins end when the server restarts, and several servers do not share them.
 * Put a proxy with HTTPS in front, and set `TRUST_PROXY=1`, so that rate limits see the address of the visitor: [Going to production](production.md).

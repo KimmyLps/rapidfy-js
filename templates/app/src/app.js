@@ -2,12 +2,14 @@
 
 const path = require('path');
 const rapidfyJs = require('rapidfy-js');
-const { createAuth } = require('./auth');
+const { createAuth, createTwoFactor } = require('./auth');
 const { healthRoutes } = require('./health');
 const { createJobs } = require('./jobs');
 const { accountRoutes } = require('./modules/accounts/accounts.routes');
 const { noteRoutes } = require('./modules/notes/notes.routes');
 const { socialLoginRoutes } = require('./modules/social-login/social-login.routes');
+const { createLogIn } = require('./modules/two-factor/log-in');
+const { twoFactorRoutes } = require('./modules/two-factor/two-factor.routes');
 const { createLimiter } = require('./rate-limit');
 
 const isHealthCheck = (req) => req.pathname.startsWith('/health/');
@@ -16,6 +18,8 @@ const isHealthCheck = (req) => req.pathname.startsWith('/health/');
 function createApp({ config, mailer, redis = null }) {
     const app = rapidfyJs({ trustProxy: config.trustProxy, timeout: 30_000 });
     const auth = createAuth(config, redis);
+    const twoFactor = createTwoFactor(config);
+    const logIn = createLogIn({ auth, twoFactor });
     const limit = createLimiter(redis);
     const jobs = createJobs(redis);
     app.register(jobs); // Runs them while the application runs.
@@ -32,8 +36,9 @@ function createApp({ config, mailer, redis = null }) {
 
     // One line for each module. Its routes appear in the documentation by themselves.
     app.use(healthRoutes({ redis }));
-    app.use('/api', accountRoutes({ auth, limit, jobs, mailer, config }));
-    app.use('/api', socialLoginRoutes({ auth, limit, jobs, mailer, config }));
+    app.use('/api', accountRoutes({ auth, logIn, limit, jobs, mailer, config }));
+    app.use('/api', socialLoginRoutes({ auth, logIn, limit, jobs, mailer, config }));
+    app.use('/api', twoFactorRoutes({ auth, twoFactor, limit, jobs, mailer, config }));
     app.use('/api', noteRoutes({ auth }));
 
     if (config.docs) app.docs({ info: { title: '{{name}}', version: '1.0.0' } });

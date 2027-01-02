@@ -51,4 +51,11 @@ form p { margin-top: 1rem; }
 #logins li { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; max-width: 34rem; padding: .75rem 0; border-top: 1px solid var(--soft); }
 #logins li::before, #logins li::after { display: none; }
 #logins span { flex: 1 1 12rem; overflow-wrap: anywhere; }
+#account h2 { margin-bottom: .75rem; }
+#account form, #recovery { margin-bottom: 2.5rem; }
+#account form p { margin: 0 0 1rem; }
+#setup-qr { display: block; margin-bottom: 1rem; border-radius: .5rem; }
+#recovery-codes { width: fit-content; margin: 1rem 0; padding: 1rem 1.25rem; border: 2px solid var(--soft); border-radius: .5rem; font-size: 1rem; line-height: 1.8; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.quiet { border: 2px solid var(--soft); background: none; color: var(--ink); padding: .5rem 1.125rem; }
 [hidden] { display: none !important; }

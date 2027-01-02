@@ -60,7 +60,7 @@ function createProject(args) {
     }
     if (!minimal) {
         const settings = fs.readFileSync(path.join(target, '.env.example'), 'utf8')
-            .replace(/^(JWT_SECRET|POSTGRES_PASSWORD)=$/gm, (line) => line + randomBytes(32).toString('hex'));
+            .replace(/^(JWT_SECRET|TWO_FACTOR_SECRET|POSTGRES_PASSWORD)=$/gm, (line) => line + randomBytes(32).toString('hex'));
         fs.writeFileSync(path.join(target, '.env'), settings, { mode: 0o600 });
     }
 

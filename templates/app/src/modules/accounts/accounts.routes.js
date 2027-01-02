@@ -10,7 +10,7 @@ const emailToken = 'required|string|max:100';
 
 const invalidLink = () => new rapidfyJs.HttpError(400, 'This link does not work any more. Ask for a new one.');
 
-function accountRoutes({ auth, limit, jobs, mailer, config }) {
+function accountRoutes({ auth, logIn, limit, jobs, mailer, config }) {
     const router = rapidfyJs.Router({ prefix: '/auth', tags: ['Account'] });
     const emails = accountEmails({ jobs, mailer, config });
     // Nobody can fill the mailbox of someone else.
@@ -36,8 +36,9 @@ function accountRoutes({ auth, limit, jobs, mailer, config }) {
 
     router.post('/login', {
         summary: 'Log in',
+        description: 'If the account needs a code, the answer only has a challenge for /auth/two-factor/login.',
         schema: { body: { email: 'required|email|max:255', password: 'required|string|max:200' } },
-        responses: { 200: 'The user and tokens', 401: 'Wrong email or password' },
+        responses: { 200: 'The user and tokens, or a challenge', 401: 'Wrong email or password' },
     }, limit('login', config.loginRateLimit), async (req, res) => {
         const { email, password } = req.valid.body;
         const found = await accounts.findByEmail(email);
@@ -45,8 +46,7 @@ function accountRoutes({ auth, limit, jobs, mailer, config }) {
         if (!await rapidfyJs.verifyPassword(password, found?.passwordHash)) {
             throw new rapidfyJs.HttpError(401, 'Wrong email or password');
         }
-        const { passwordHash, ...user } = found;
-        res.json({ data: { user, ...await auth.login({ sub: user.id }) } });
+        res.json({ data: await logIn(found.id) });
     });
 
     router.post('/refresh', {

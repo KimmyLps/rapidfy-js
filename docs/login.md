@@ -158,6 +158,69 @@ const gitlab = {
 
 If the page that people return to sends `code`, `state` and `error` to your API itself, pass them as the third argument: `finish(req, res, req.valid.body)`. The `state` begins with the name of the provider.
 
+## Two-step login
+
+After the password, the user enters a code from an app such as Google Authenticator. A project from `npx rapidfy-js new` has this already, with tables, routes and a page: [how it works there](project-structure.md#two-step-login). In an application of your own, `twoFactor()` creates and checks the codes, without extra packages. You store four things for a user: the encrypted key, whether it is on, the last step, and the hashes of the recovery codes.
+
+```javascript
+const twoFactor = rapidfyJs.twoFactor({ issuer: 'My App', secret: process.env.TWO_FACTOR_SECRET });
+
+// 1. The user scans the QR code. Show it once, and store only the encryptedKey.
+const { key, encryptedKey, qrCode, uri } = twoFactor.create(user.email);
+
+// 2. The first code shows that it worked. Turn it on now, and show the recovery codes once.
+if (twoFactor.verify(code, encryptedKey) === null) throw new rapidfyJs.HttpError(400, 'Wrong code');
+const { codes, hashes } = twoFactor.createRecoveryCodes();
+```
+
+A login has two requests then. The answer to the password is a challenge instead of tokens:
+
+```javascript
+app.post('/login', async (req, res) => {
+  const user = await checkPassword(req.body);                      // As above
+  if (user.twoFactorEnabled) return res.json({ challenge: twoFactor.createChallenge({ userId: user.id }) });
+  return res.json(await auth.login({ sub: user.id }));
+});
+
+app.post('/login/code', {
+  schema: { body: { challenge: 'required|string', code: 'required|string|max:50' } },
+}, rapidfyJs.rateLimit({
+  max: 5,
+  windowMs: 15 * 60_000,
+  key: (req) => twoFactor.readChallenge(req.valid.body.challenge).userId,   // For the account, not the address
+}), async (req, res) => {
+  const { challenge, code } = req.valid.body;
+  const { userId } = twoFactor.readChallenge(challenge);           // 401 after 5 minutes
+  const user = await findUserById(userId);
+  const step = twoFactor.verify(code, user.encryptedKey);
+  // Each code works once: the query changes a row only if the step is a later one.
+  const { count } = step === null ? { count: 0 } : await rapidfyJs.sql`
+    UPDATE users SET last_step = ${step} WHERE id = ${userId} AND last_step < ${step}`;
+  if (count === 0) throw new rapidfyJs.HttpError(400, 'Wrong code');
+  res.json(await auth.login({ sub: userId }));
+});
+```
+
+| | |
+| --- | --- |
+| `create(account)` | `qrCode` for the `src` of an image, `uri` for a link that opens the app on a phone, `key` for people who type it, and `encryptedKey` to store |
+| `verify(code, encryptedKey)` | The step of the code, which is the number of its 30 seconds, or `null` if it is wrong. The codes right before and after the current one work too, because clocks differ |
+| `createChallenge(data)` | A signed token that says that the password was right. It opens no route. The user can read the data, but not change it |
+| `readChallenge(challenge)` | The data, or an `HttpError` with status 401 |
+| `createRecoveryCodes(count)` | 10 `codes` to show once, and their `hashes` to store |
+| `hashRecoveryCode(code)` | The hash to look for. Delete it in the same query, so that the code works once. Upper and lower case, spaces and hyphens make no difference |
+
+| Option | |
+| --- | --- |
+| `issuer` | The name of your application, which the app shows |
+| `secret` | Encrypts the keys with AES-256-GCM, at least 32 bytes. In a list, the first one encrypts and all of them decrypt |
+| `challengeExpiresIn` | Time to enter the code; `'5m'` by default |
+
+* **Do not use `auth.sign()` for the challenge.** That is a token like any other, so it would open every route without the code.
+* **Limit the codes of each account**, as above. Six digits can be guessed, and the guesses can come from many addresses. With several servers, give the limit a [`redisStore()`](middleware.md).
+* **Keep the secret.** Without it, no code from an app is right any more; only recovery codes work. So use another one than for `auth()`, and keep a copy. To replace it, put the new one first and leave the old one in the list for as long as keys from it exist.
+* **Draw the QR code yourself**, as `qrCode` does. A website that draws it would see the key.
+
 ---
 
 [All guides](README.md)

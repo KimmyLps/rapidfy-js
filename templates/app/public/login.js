@@ -9,6 +9,7 @@ const tokens = {
 };
 const LABELS = { google: 'Google', github: 'GitHub' };
 const byId = (id) => document.getElementById(id);
+let challenge = null; // Says that the password was right, while the page waits for a code.
 const show = (message) => { byId('status').textContent = message; };
 
 async function send(method, path, body) {
@@ -46,6 +47,12 @@ function takeAnswer() {
     return Object.hasOwn(LABELS, provider) ? { provider, body: { code, state, error } } : null;
 }
 
+/** Keeps the tokens of a login, or asks for a code first. */
+function accept(answer) {
+    challenge = answer.challenge || null;
+    if (!challenge) tokens.write(answer);
+}
+
 function createLogin(provider, connection) {
     const item = document.createElement('li');
     const text = document.createElement('span');
@@ -73,12 +80,15 @@ async function render() {
         const [user, connections] = await Promise.all([send('GET', 'me'), send('GET', 'social/connections')]);
         byId('email').textContent = user.email;
         const shown = new Set([...connections.map(({ provider }) => provider), ...available]);
+        await renderTwoFactor(); // In two-factor.js.
         byId('logins').replaceChildren(...[...shown].map((provider) => createLogin(provider, connections.find((entry) => entry.provider === provider))));
     }
     for (const link of document.querySelectorAll('.provider')) link.hidden = !available.includes(link.dataset.provider);
     document.querySelector('.or').hidden = available.length === 0;
     byId('account').hidden = !isLoggedIn;
-    byId('visitor').hidden = isLoggedIn;
+    byId('challenge').hidden = isLoggedIn || !challenge;
+    byId('visitor').hidden = isLoggedIn || Boolean(challenge);
+    if (challenge) byId('code-form').elements.code.focus();
 }
 
 async function run(work) {
@@ -90,18 +100,42 @@ async function run(work) {
     }
 }
 
-document.querySelector('form').addEventListener('submit', (event) => {
+byId('password-form').addEventListener('submit', (event) => {
     event.preventDefault();
     run(async () => {
-        tokens.write(await send('POST', 'login', Object.fromEntries(new FormData(event.target))));
+        accept(await send('POST', 'login', Object.fromEntries(new FormData(event.target))));
         event.target.reset();
         await render();
     });
 });
 
+byId('code-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    run(async () => {
+        const { code } = event.target.elements;
+        try {
+            accept(await send('POST', 'two-factor/login', { challenge, code: code.value }));
+        } catch (err) {
+            if (err.status !== 401) throw err;
+            challenge = null; // It took too long.
+            await render();
+            throw err;
+        } finally {
+            code.value = '';
+        }
+        await render();
+    });
+});
+
+byId('start-again').addEventListener('click', () => run(async () => {
+    challenge = null;
+    await render();
+}));
+
 byId('logout').addEventListener('click', () => run(async () => {
     await send('POST', 'logout', { refreshToken: tokens.read().refreshToken });
     tokens.remove();
+    forgetSetup();
     await render();
 }));
 
@@ -111,7 +145,7 @@ run(async () => {
     try {
         // Someone who is logged in already came here to connect another login.
         if (answer && isLoggedIn) await send('POST', `social/${answer.provider}/connect`, answer.body);
-        else if (answer) tokens.write(await send('POST', `social/${answer.provider}/login`, answer.body));
+        else if (answer) accept(await send('POST', `social/${answer.provider}/login`, answer.body));
     } finally {
         await render();
     }
