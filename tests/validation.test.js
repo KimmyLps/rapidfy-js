@@ -149,6 +149,15 @@ test('custom rules, and mistakes in rules fail loudly', () => {
     expect(() => rapidfyJs.addRule('email', () => true)).toThrow('built in');
 });
 
+test('filled refuses an empty value, but only if the field was sent', () => {
+    const rules = { title: 'filled|string', due: 'nullable|filled|date', count: 'filled|integer' };
+    const run = (body) => validate({ body }, 'body', rules);
+    expect(run({})).toEqual({ error: false, validated: {} });
+    expect(run({ title: 'A', due: null, count: 0 })).toEqual({ error: false, validated: { title: 'A', due: null, count: 0 } });
+    expect(Object.keys(run({ title: ' ', due: '', count: '' }).errors)).toEqual(['title', 'due', 'count']);
+    expect(run({ title: null }).errors).toEqual({ title: ['Title is required.'] });
+});
+
 test('required_if looks at the value of another field', () => {
     const rules = { type: 'in:company,shop,person', taxId: 'required_if:type,company,shop|string|size:3' };
     const run = (body, own = rules) => validate({ body }, 'body', own);

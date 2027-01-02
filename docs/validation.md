@@ -32,11 +32,19 @@ if (result.error) return res.status(400).json({ errors: result.errors });
 
 | Kind | Rules |
 | --- | --- |
-| Presence | `required`, `required_if:field,a,b`, `nullable` |
+| Presence | `required`, `required_if:field,a,b`, `filled`, `nullable` |
 | Type | `string`, `numeric`, `integer`, `integer:32`, `boolean`, `array`, `object`, `file` |
 | Size | `min:n`, `max:n`, `size:n`, `between:a,b` (length of text and lists, value of numbers, `5mb` for files) |
 | Format | `email`, `url`, `uuid`, `ip`, `alpha`, `alpha_num`, `date`, `date_format:DD/MM/YYYY HH:mm`, `regex:/^a/i`, `mimes:image/png,image/*` |
 | Comparison | `in:a,b`, `not_in:a,b`, `same:other`, `confirmed` (needs a matching `<field>_confirmation`) |
+
+`filled` is for changes: the field can be left out, but if it was sent, it must not be empty. Without it, an optional text field accepts `""`, also with rules such as `email` or `date`:
+
+```javascript
+app.patch('/orders/:id', { schema: { body: { title: 'filled|string|max:200', dueDate: 'nullable|filled|date' } } }, changeOrder);
+```
+
+With `nullable`, `null` is still accepted, so a client can remove the date.
 
 `required_if` makes a field required when another one has one of the values:
 

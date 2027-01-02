@@ -36,12 +36,36 @@ my-app/
 
 ## Add a module
 
-A module is a folder with two files. `*.routes.js` checks the request and answers it, and `*.store.js` has the [queries](databases.md). If a module sends emails, they are in `*.emails.js`. To add orders:
+A module is a folder with two files. `*.routes.js` checks the request and answers it, and `*.store.js` has the [queries](databases.md). If a module sends emails, they are in `*.emails.js`. One command in the folder of the project adds a module:
 
-1. Copy `src/modules/notes` to `src/modules/orders`, and change the rules, the routes and the SQL.
-2. Create the table in a new file, `migrations/003_orders.sql`. The server runs it at the next start.
-3. Add the routes to `src/app.js`: `app.use('/api', orderRoutes({ auth }));`
-4. Copy `tests/notes.test.js` to `tests/orders.test.js`.
+```bash
+npx rapidfy-js add orders title:string price:integer note:text:optional
+npm test
+```
+
+| It creates | |
+| --- | --- |
+| `src/modules/orders/orders.routes.js` | Routes to list, add, show, change and delete orders, with a rule for each field |
+| `src/modules/orders/orders.store.js` | The queries. Every user reaches only their own orders |
+| `migrations/003_orders.sql` | The table, with the next free number |
+| `tests/orders.test.js` | Tests for all routes |
+
+It also adds the routes to `src/app.js`, so they are at `/api/orders` and in the documentation. The files are yours: change what you need. If a file, a table or a name exists already, the command says so and changes nothing.
+
+Write a field as `name:type`, and add `:optional` if it can stay empty. Without fields, the module has a `name`.
+
+| Type | Accepts | Column |
+| --- | --- | --- |
+| `string` | Text up to 200 characters | `text` |
+| `text` | Text up to 5,000 characters | `text` |
+| `integer` | Whole numbers up to 2,147,483,647 | `integer` |
+| `number` | Any number. It is not exact, so store money as an `integer` in the smallest unit, such as cents | `double precision` |
+| `boolean` | `true` or `false` | `boolean` |
+| `date` | A day, such as `2027-01-31` | `date` |
+| `email`, `url` | An email address, or an address that starts with `http` or `https` | `text` |
+| `uuid` | An id, such as that of another table. Add `REFERENCES` to the migration yourself | `uuid` |
+
+The server creates the table the next time it starts, and `npm run dev` restarts by itself. To change the table before that, stop `npm run dev` before you run the command. Afterwards, write another migration.
 
 A module gets what it needs as arguments, such as `auth`. That way the tests can build the application with other settings.
 

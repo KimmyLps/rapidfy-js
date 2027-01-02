@@ -63,7 +63,7 @@ You have built a complete application, and you know what each part is for. For t
 npx rapidfy-js new my-app
 ```
 
-That project has all of this tutorial, and more: migrations that change tables step by step, refresh tokens, emails to confirm an address or reset a password, health checks, Docker and CI. [Project structure](../project-structure.md) shows you around.
+That project has all of this tutorial, and more: migrations that change tables step by step, refresh tokens, emails to confirm an address or reset a password, health checks, Docker and CI. One command adds a module to it, with routes, a table and tests. [Project structure](../project-structure.md) shows you around.
 
 Ideas for the board:
 

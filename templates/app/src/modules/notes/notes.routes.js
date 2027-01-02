@@ -6,7 +6,7 @@ const notes = require('./notes.store');
 const params = { id: 'required|uuid' };
 const text = 'required|string|max:5000';
 
-/** Example module. Copy the folder for your own data, then delete this one. */
+/** Example module. "npx rapidfy-js add" creates one like it for your own data. */
 function noteRoutes({ auth }) {
     const router = rapidfyJs.Router({ prefix: '/notes', tags: ['Notes'] });
     router.use(auth.requireLogin);
