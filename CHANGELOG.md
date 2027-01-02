@@ -1,8 +1,8 @@
 # Changelog
 
-## 2.6.1
+## 2.6.2
 
-Please update from every earlier 2.x version.
+Please update from every earlier 2.x version, also from 2.6.1, which has the same code as 2.6.0 apart from its number.
 
 - The rules `file` and `mimes` are stricter about what counts as an upload: what came through `formData()`, or what your own middleware has put into `req.files`.
 - `save()`, `send()` and `link()` of `diskFiles()` and `s3Files()` treat a file as plain bytes if its type is not a single valid one.
