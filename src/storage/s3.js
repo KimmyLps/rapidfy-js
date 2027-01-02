@@ -129,6 +129,7 @@ function s3Files(options = {}) {
                     return response;
                 }
                 failure = await readError(response);
+                if (!response.req.writableFinished) response.req.destroy(); // Refused before it had everything.
                 if (response.statusCode === 404 && failure.code !== 'NoSuchBucket') throw notFound(failure);
                 if (!RETRY.includes(response.statusCode)) throw failure;
             } catch (err) {
@@ -145,15 +146,28 @@ function s3Files(options = {}) {
             const { buffer, filePath, filename, key, type } = readSource(file, saveOptions);
             // The service compares the hash, so a file that was damaged on the way is refused.
             const { hash, size } = buffer ? { hash: sha256(buffer), size: buffer.byteLength } : await hashFile(filePath);
-            const response = await request({
-                method: 'PUT',
-                path: pathOf(key),
-                // For whoever opens the file without send() or link(), such as through a public address of the bucket.
-                headers: { 'content-type': type, 'content-length': size, 'content-disposition': contentDisposition('attachment', filename) },
-                payloadHash: hash,
-                openBody: () => (buffer ? [buffer] : fs.createReadStream(filePath)),
-            }, [200]);
-            response.resume();
+            const opened = [];
+            const openFile = () => {
+                const stream = fs.createReadStream(filePath);
+                opened.push(stream);
+                return stream;
+            };
+            try {
+                const response = await request({
+                    method: 'PUT',
+                    path: pathOf(key),
+                    // For whoever opens the file without send() or link(), such as through a public address of the bucket.
+                    headers: { 'content-type': type, 'content-length': size, 'content-disposition': contentDisposition('attachment', filename) },
+                    payloadHash: hash,
+                    openBody: buffer ? () => [buffer] : openFile,
+                }, [200]);
+                response.resume();
+            } finally {
+                // So that the caller can delete the file now. Windows does not like that while it is open.
+                await Promise.all(opened.filter((stream) => !stream.closed).map((stream) => new Promise((resolve) => {
+                    stream.once('close', resolve).on('error', () => {}).destroy();
+                })));
+            }
             return { key, size, type };
         },
 

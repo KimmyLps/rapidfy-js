@@ -213,10 +213,13 @@ describe('s3Files', () => {
             return count <= 2;
         });
         const source = path.join(folder, 'a');
-        fs.writeFileSync(source, 'x'.repeat(300_000));
+        fs.writeFileSync(source, 'x'.repeat(5_000_000));
+        const opened = jest.spyOn(fs, 'createReadStream');
         await bucket.files.save({ tempFilePath: source, filename: 'a.txt', mimetype: 'text/plain' }, { key: 'a.txt' });
+        // Windows cannot delete the folder of a file that is still open.
+        expect(opened.mock.results.map(({ value }) => value.closed)).toEqual([true, true, true, true]);
         expect(bucket.requests).toHaveLength(3);
-        expect(bucket.objects.get('/photos/a.txt').content).toHaveLength(300_000);
+        expect(bucket.objects.get('/photos/a.txt').content).toHaveLength(5_000_000);
         expect(bucket.objects.get('/photos/a.txt').headers).toMatchObject({ 'content-type': 'text/plain', 'content-disposition': expect.stringMatching(/^attachment; filename="a.txt"/) });
     });
 

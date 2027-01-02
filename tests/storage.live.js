@@ -33,8 +33,8 @@ before(async () => {
     assert.deepEqual(await files.save(Buffer.from(content), { key, filename }), { key, size: content.length, type: 'text/plain; charset=utf-8' });
 });
 after(async () => {
-    await files.remove(key);
     await stopAll();
+    await files.remove(key);
 });
 
 test('sends files, parts of them, and nothing if they have not changed', async () => {
