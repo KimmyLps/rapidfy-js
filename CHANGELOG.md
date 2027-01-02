@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Error messages of the rules `in`, `not_in` and `mimes` have a space after each comma: `Role must be one of: admin, member.` If your tests compare the whole message, change them. The code of the error and the names of the fields stay the same.
+
 ## 2.6.0
 
 - `apiKeys()` lets other systems call the API with a key, which has scopes and can end. Your database only needs its hash. [How to use it](docs/api-keys.md)

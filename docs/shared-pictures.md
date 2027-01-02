@@ -1,6 +1,6 @@
-# Products with several admins
+# Content managed by admins
 
-In a shop, every visitor sees the pictures of the products, and every admin can change them, whoever created them. The files at [`/api/files`](project-structure.md#uploaded-files) do not fit: they belong to the user who uploaded them, count for the space of this user, and go away with the account.
+Some content belongs to the whole application: everyone sees it, and every admin can change it. Products are the example of this guide. In a shop, every visitor sees the pictures of the products, and every admin can change them, whoever created them. The files at [`/api/files`](project-structure.md#uploaded-files) do not fit: they belong to the user who uploaded them, count for the space of this user, and go away with the account.
 
 Files that belong to nobody in particular, such as a price list, can go to `/api/admin/files`, where every admin manages them. A picture that is a part of something else, such as a product, is better kept with it.
 

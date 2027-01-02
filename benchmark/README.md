@@ -6,20 +6,20 @@ Compares RapidfyJS with Express 5 for the same requests. Both answer with the sa
 
 | Requests per second | RapidfyJS | Express 5.3 | Times | Lowest and highest round |
 | --- | ---: | ---: | ---: | --- |
-| Short JSON answer | 42,892 | 11,278 | 3.8 | 37,087 to 46,831, 10,384 to 11,918 |
-| Parameter and query | 36,758 | 11,036 | 3.3 | 33,757 to 42,300, 9,122 to 12,521 |
-| 10 middleware functions | 32,768 | 7,199 | 4.6 | 29,887 to 36,367, 6,901 to 8,242 |
-| 300 routes | 36,315 | 9,673 | 3.8 | 35,817 to 37,586, 7,975 to 11,659 |
-| JSON body | 30,252 | 7,837 | 3.9 | 28,201 to 32,320, 6,469 to 8,681 |
-| JSON body with validation (Express with zod) | 27,408 | 7,403 | 3.7 | 23,363 to 29,510, 5,452 to 8,569 |
-| JSON body with a list of 1,000 entries, validated (Express with zod) | 2,827 | 1,786 | 1.6 | 1,746 to 3,007, 1,366 to 2,251 |
-| Large JSON answer, 500 entries | 2,669 | 2,568 | 1.0 | 2,426 to 3,088, 1,890 to 2,774 |
-| File of 10 KB | 13,290 | 5,254 | 2.5 | 10,809 to 14,220, 5,114 to 5,957 |
-| Upload of 1 MB (Express with multer) | 395 | 292 | 1.4 | 377 to 403, 276 to 315 |
+| Short JSON answer | 43,978 | 10,479 | 4.2 | 35,790 to 51,603, 8,271 to 13,398 |
+| Parameter and query | 42,762 | 11,786 | 3.6 | 25,682 to 45,504, 8,645 to 12,507 |
+| 10 middleware functions | 34,388 | 6,984 | 4.9 | 30,729 to 42,120, 6,384 to 8,157 |
+| 300 routes | 37,481 | 9,118 | 4.1 | 34,082 to 50,420, 8,696 to 12,091 |
+| JSON body | 24,968 | 8,382 | 3.0 | 22,392 to 30,053, 6,197 to 9,045 |
+| JSON body with validation (Express with zod) | 25,428 | 7,902 | 3.2 | 24,108 to 26,079, 6,450 to 8,509 |
+| JSON body with a list of 1,000 entries, validated (Express with zod) | 2,408 | 1,760 | 1.4 | 1,310 to 2,620, 1,436 to 2,201 |
+| Large JSON answer, 500 entries | 2,797 | 2,267 | 1.2 | 1,894 to 3,152, 2,075 to 2,515 |
+| File of 10 KB | 12,091 | 5,038 | 2.4 | 11,170 to 12,686, 3,758 to 6,405 |
+| Upload of 1 MB (Express with multer) | 379 | 259 | 1.5 | 318 to 393, 244 to 306 |
 
-Node.js without a framework, short JSON answer: 40,624
+Node.js without a framework, short JSON answer: 45,268
 
-Measured on 30 December 2026 with version 2.2.0, on a cloud machine (Intel Xeon, 2.3 GHz) with Node.js 22.24. Rounds on such a machine differ by 25% and more, so do not read anything into small differences: RapidfyJS is not faster than Node.js itself.
+Measured on 2 January 2027 with version 2.6.0, on a cloud machine (Intel Xeon, 2.1 GHz) with Node.js 22.24. Rounds on such a machine differ by 25% and more, so do not read anything into small differences: RapidfyJS is not faster than Node.js itself.
 
 ## How it is measured
 

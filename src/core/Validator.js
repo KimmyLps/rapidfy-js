@@ -189,6 +189,14 @@ function formatFieldName(field) {
     return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+const LISTS = new Set(['in', 'not_in', 'mimes']);
+
+/** The text after ":" for people: '1,12' becomes '1 - 12' for between, and 'admin,member' becomes 'admin, member'. */
+function readableParam({ name, param }) {
+    if (name === 'between') return param.replace(',', ' - ');
+    return LISTS.has(name) ? param.split(',').map((option) => option.trim()).join(', ') : param;
+}
+
 function buildMessage(field, pattern, rule, value, options) {
     const custom = options.messages || {};
     const locale = messages[options.locale || settings.locale] || messages.en;
@@ -196,7 +204,7 @@ function buildMessage(field, pattern, rule, value, options) {
     const template = custom[`${pattern}.${rule.name}`] || custom[pattern] || customMessages.get(rule.name)
         || locale[rule.name] || (kind && locale[`${rule.name}.${kind}`]) || locale.default;
     const label = (options.labels && options.labels[pattern]) || formatFieldName(field);
-    const param = rule.name === 'between' ? rule.param.replace(',', ' - ') : rule.param;
+    const param = readableParam(rule);
     return template.replace(/\{field\}/g, () => label).replace(/\{param\}/g, () => param);
 }
 

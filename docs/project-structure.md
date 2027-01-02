@@ -233,7 +233,7 @@ Files that were in the folder before do not move by themselves. Copy them into t
 
 To add this to a project from before, create a new one next to it and copy `src/storage.js` and what belongs to [API keys and webhooks](#api-keys-and-webhooks), because they share their owners. Compare `app.js`, `config.js`, `server.js`, `compose.yaml`, `Dockerfile`, `.gitignore`, `.dockerignore` and `tests/helpers.js`.
 
-Use public files for what belongs to one user, such as a profile picture: `<img src="/api/public-files/<id>">`. What belongs to the whole application should not depend on who uploaded it. [Products with several admins](shared-pictures.md) shows how every admin can replace and delete the picture of a product.
+Use public files for what belongs to one user, such as a profile picture: `<img src="/api/public-files/<id>">`. What belongs to the whole application should not depend on who uploaded it. [Content managed by admins](shared-pictures.md) shows how every admin can replace and delete the picture of a product.
 
 ## API keys and webhooks
 
