@@ -2,6 +2,8 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { createClient } = require('redis');
+const { createApp } = require('../src/app');
 const { readConfig } = require('../src/config');
 const { startApp } = require('./helpers');
 
@@ -9,6 +11,11 @@ test('reports that it is ready', async (t) => {
     const app = await startApp();
     t.after(() => app.stop());
     assert.deepEqual(await app.call('GET', '/health/ready'), { status: 200, body: { status: 'ok', checks: { database: true } } });
+});
+
+test('can be built with Redis', () => {
+    const config = readConfig({ DATABASE_URL: 'postgres://localhost/app', JWT_SECRET: 'x'.repeat(32), TWO_FACTOR_SECRET: 'y'.repeat(32), WEBHOOK_SECRET: 'z'.repeat(32) });
+    assert.doesNotThrow(() => createApp({ config, mailer: {}, redis: createClient() })); // It is not connected, and does not have to be.
 });
 
 test('names every wrong setting at once', () => {

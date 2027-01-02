@@ -11,3 +11,4 @@ uploads
 
 .vscode/
 !templates/app/.env.example
+!examples/marketplace/.env.example

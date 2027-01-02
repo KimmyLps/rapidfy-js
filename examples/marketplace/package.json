@@ -1,0 +1,25 @@
+{
+  "name": "marketplace",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.js",
+    "demo": "node scripts/create-env.js && node scripts/with-database.js scripts/demo.js",
+    "dev": "node scripts/create-env.js && node scripts/with-database.js --watch src/server.js",
+    "test": "node scripts/with-database.js --test",
+    "test:load": "node scripts/many-buyers.js"
+  },
+  "dependencies": {
+    "nodemailer": "^11.4.1",
+    "pg": "^8.23.1",
+    "rapidfy-js": "file:../..",
+    "redis": "^6.4.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@electric-sql/pglite-socket": "^0.3.5"
+  },
+  "engines": {
+    "node": ">=20.12"
+  }
+}

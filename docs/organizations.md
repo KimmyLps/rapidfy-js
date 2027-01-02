@@ -275,6 +275,8 @@ test('a project belongs to an organization, and has files and keys of its own', 
 });
 ```
 
+[`examples/marketplace`](../examples/marketplace) goes further: a marketplace where each shop is an organization, with a cart across shops, orders, stock and payments.
+
 ## Keep it small
 
 * If nobody works together in your application, delete `src/modules/organizations`, `tests/organizations.test.js`, and the lines about organizations in `app.js`, `access.js`, `webhooks.emails.js` and `files.store.js`. They do no harm if they stay.

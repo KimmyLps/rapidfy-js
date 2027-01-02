@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Confirm your email address · marketplace</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="account.js" defer></script>
+</head>
+<body>
+    <header>
+        <h1>Confirm your email address</h1>
+    </header>
+    <main>
+        <!-- A button, because some mail programs open every link by themselves. -->
+        <form data-send="api/auth/verify-email" data-done="Your email address is confirmed.">
+            <button>Confirm</button>
+            <p role="status"></p>
+        </form>
+    </main>
+</body>
+</html>

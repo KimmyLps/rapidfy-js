@@ -84,6 +84,39 @@ jobs:
       - name: Follow the tutorial 🚉
         run: npm run test:tutorial
 
+  # The example with many shops: its own tests, and then many buyers at the same time on two servers.
+  marketplace:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: secret, POSTGRES_DB: marketplace }
+        ports: ["5432:5432"]
+      redis:
+        image: redis:8
+        ports: ["6379:6379"]
+    env:
+      REAL_DATABASE_URL: postgres://postgres:secret@localhost:5432/marketplace
+    steps:
+      - name: Checkout code 🛎️
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Compare it with the template 🌱
+        run: npm run test:marketplace
+
+      - name: Test the marketplace 🏪
+        working-directory: examples/marketplace
+        run: |
+          npm install
+          npm test
+          TEST_DATABASE_URL="$REAL_DATABASE_URL" npm test
+          TEST_DATABASE_URL="$REAL_DATABASE_URL" REDIS_URL=redis://localhost:6379 npm run test:load -- --buyers=200
+
   databases:
     runs-on: ubuntu-latest
     services:
@@ -159,7 +192,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [build, new-project, website, databases]
+    needs: [build, new-project, website, marketplace, databases]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job succeeded
