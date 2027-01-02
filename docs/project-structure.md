@@ -17,6 +17,7 @@ my-app/
     health.js        /health/live and /health/ready
     modules/
       accounts/      Register, log in, log out, confirm the email address, reset the password
+      social-login/  Log in with Google and GitHub
       notes/         An example with an owner for each entry
   migrations/        Changes to the tables, in order
   public/            Files for the browser
@@ -47,7 +48,7 @@ npm test
 | --- | --- |
 | `src/modules/orders/orders.routes.js` | Routes to list, add, show, change and delete orders, with a rule for each field |
 | `src/modules/orders/orders.store.js` | The queries. Every user reaches only their own orders |
-| `migrations/003_orders.sql` | The table, with the next free number |
+| `migrations/004_orders.sql` | The table, with the next free number |
 | `tests/orders.test.js` | Tests for all routes |
 
 It also adds the routes to `src/app.js`, so they are at `/api/orders` and in the documentation. The files are yours: change what you need. If a file, a table or a name exists already, the command says so and changes nothing.
@@ -99,6 +100,45 @@ APP_URL=https://www.example.com
 * People can log in before they have confirmed their address. Add `requireVerifiedEmail` after `auth.requireLogin` to the routes that need it.
 
 If your project is from before these emails, create a new one next to it and copy `src/mailer.js`, `src/jobs.js`, `src/modules/accounts`, the pages and `002_email_tokens.sql`. Give the migration the next free number, and compare `app.js`, `server.js`, `config.js` and `rate-limit.js`. Accounts that exist already count as not confirmed.
+
+## Login with Google and GitHub
+
+It is off until you add the keys of a provider to `.env`:
+
+1. Register your application: [clients of Google](https://console.cloud.google.com/auth/clients), type "Web application", or [OAuth apps of GitHub](https://github.com/settings/developers).
+2. Enter `http://localhost:3000/login.html` as the redirect URI of Google, or the callback URL of GitHub. For the real server, it is `APP_URL` with `/login.html`. Use other keys there than on your computer.
+3. Put the two keys into `.env`, and open `http://localhost:3000/login.html`:
+
+```bash
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+GITHUB_CLIENT_ID=...
+GITHUB_CLIENT_SECRET=...
+```
+
+| Route | |
+| --- | --- |
+| `GET /api/auth/social` | The logins that are set up |
+| `GET /api/auth/social/google/start` | Link to it from your page. It opens the page of Google |
+| `POST /api/auth/social/google/login` | Logs in with the `code` and `state` that Google added to the address, and answers like `/api/auth/login` |
+| `POST /api/auth/social/google/connect` | Adds the login to the account of the user |
+| `GET /api/auth/social/connections` | The logins of the user |
+| `DELETE /api/auth/social/google` | Removes one, unless it is the only way into the account |
+
+What happens with the email address:
+
+| The address | |
+| --- | --- |
+| Is new | Creates an account without a password. People can choose one with "Forgot your password?" |
+| Is not confirmed at Google or GitHub | 403. They have to confirm it there first |
+| Has an account, is from gmail.com or Google Workspace, and was confirmed in your application | Connects Google to this account, and logs in |
+| Has an account in any other case | 409. They log in as before, and connect the new login on the same page |
+
+The last row protects accounts. Google and GitHub check other addresses only once, so an address can have a new owner since. And if nobody has confirmed an address in your application, someone else can have created the account. Everyone who gets a new login on an account that was there before is told by email.
+
+`public/login.html` also has the login with a password. It keeps the tokens in the tab, where every script of the page can read them, so use it as a start. If you have a page of your own, change `callbackUrl` in `src/modules/social-login/social-login.routes.js`. The page and the API need the same host, because the login depends on a cookie. Google has [rules for the button](https://developers.google.com/identity/branding-guidelines).
+
+To add this to a project from before, create a new one next to it and copy `src/modules/social-login`, the pages `login.html`, `login.js`, the two logos and `003_social_logins.sql`, with the next free number. Compare `app.js`, `config.js`, `compose.yaml` and `style.css`. To leave it out of a new project, delete the module and its two lines in `app.js`.
 
 ## Before the first users
 

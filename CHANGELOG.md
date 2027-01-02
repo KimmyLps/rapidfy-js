@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `oauth()` logs people in with Google, GitHub or another service with OAuth 2.0, with PKCE and without extra packages. [How to use it](docs/login.md#login-with-google-and-github)
+- New projects from `npx rapidfy-js new` have it, with a login page. Put the keys of Google or GitHub into `.env` to turn it on. [How it works, and what happens if the email has an account](docs/project-structure.md#login-with-google-and-github)
+- In new projects, `npm run dev` and `npm test` use one connection to the small database. Several at the same time could mix up their queries, so that a test failed now and then. For a project you have, copy `scripts/with-database.js` and `tests/helpers.js`.
 - `npx rapidfy-js add orders title:string price:integer` adds a module to a project from `npx rapidfy-js new`: routes with rules, the queries, a migration for the table, and tests. It also adds the routes to `src/app.js`. [How to use it](docs/project-structure.md#add-a-module)
 - New rule `filled` refuses an empty value, but only if the field was sent. Use it for changes that can leave out a field, but not empty it. A rule of your own with this name needs a new one.
 

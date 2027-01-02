@@ -50,7 +50,7 @@ npm install
 npm run dev
 ```
 
-The project is ready to build on: login, emails to confirm an address or reset a password, PostgreSQL with migrations, checked settings, health checks, tests, Docker and CI. You need no database to start, because `npm run dev` brings one. [What is in it](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md)
+The project is ready to build on: login with a password, Google or GitHub, emails to confirm an address or reset a password, PostgreSQL with migrations, checked settings, health checks, tests, Docker and CI. You need no database to start, because `npm run dev` brings one. [What is in it](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md)
 
 ```
 my-app/
@@ -60,6 +60,7 @@ my-app/
     config.js        Reads and checks the environment variables
     modules/
       accounts/      Register, log in, confirm the email address, reset the password
+      social-login/  Log in with Google and GitHub
       notes/         An example: routes, and the SQL behind them
   migrations/        Changes to the tables
   tests/             Send real requests to the application
@@ -118,7 +119,7 @@ New to it? The [tutorial](https://kimmylps.github.io/rapidfy-js/tutorial/first-r
 | **Connect to it** | |
 | An interactive page and an OpenAPI 3.1 document | [API documentation](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/api-documentation.md) |
 | A client for web pages that knows every route | [Typed client](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/typed-client.md) |
-| JSON Web Tokens, roles, refresh tokens and logout | [Login and roles](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/login.md) |
+| JSON Web Tokens, roles, refresh tokens, logout, login with Google and GitHub | [Login and roles](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/login.md) |
 | Rooms and broadcasts, also across servers | [WebSocket](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/websocket.md) |
 | **Run it** | |
 | Work after the answer, with retries and schedules | [Background jobs](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/background-jobs.md) |

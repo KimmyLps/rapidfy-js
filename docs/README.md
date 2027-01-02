@@ -32,7 +32,7 @@ Build the departure board of a railway station, from one file to an application 
 
 * [API documentation](api-documentation.md): the page at `/docs` and OpenAPI
 * [Typed client](typed-client.md): call the API from a web page
-* [Login and roles](login.md): tokens, refresh tokens and logout
+* [Login and roles](login.md): tokens, refresh tokens, logout, Google and GitHub
 * [WebSocket](websocket.md): rooms, and several servers
 
 ## Run it

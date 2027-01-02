@@ -3,21 +3,11 @@
 const HttpError = require('../core/HttpError');
 const parseDuration = require('../utils/duration');
 const { signToken, readToken } = require('./jwt');
+const readSecrets = require('./secrets');
 const createSessions = require('./sessions');
 const unauthorized = require('./unauthorized');
 
 const OPTIONS = ['secret', 'expiresIn', 'issuer', 'audience', 'getToken', 'getRoles', 'loadUser', 'sessions'];
-
-function toSecrets(secret) {
-    const secrets = [].concat(secret === undefined || secret === null ? [] : secret);
-    if (secrets.length === 0) throw new TypeError('auth() needs a secret, e.g. process.env.JWT_SECRET');
-    for (const item of secrets) {
-        if ((typeof item !== 'string' && !Buffer.isBuffer(item)) || Buffer.byteLength(item) < 32) {
-            throw new TypeError('The secret for auth() must have at least 32 bytes, or its tokens can be forged');
-        }
-    }
-    return secrets;
-}
 
 const MAX_TIMER = 2 ** 31 - 1; // About 24 days. Node.js runs a longer timer at once.
 
@@ -42,7 +32,7 @@ function auth(options = {}) {
         if (!OPTIONS.includes(name)) throw new TypeError(`Unknown auth option '${name}'`);
     }
     const { issuer, audience, loadUser, getToken = (req) => req.bearerToken(), getRoles = defaultRoles } = options;
-    const secrets = toSecrets(options.secret);
+    const secrets = readSecrets(options.secret, 'auth()');
     const lifetime = parseDuration(options.expiresIn === undefined ? '1h' : options.expiresIn, 'expiresIn');
     // Requests this login has checked. req.user is no proof, because any middleware can set it.
     const checked = new WeakMap();

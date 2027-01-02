@@ -7,10 +7,11 @@ const { createApp } = require('../src/app');
 const { readConfig } = require('../src/config');
 const database = require('../src/database');
 
-/** Starts the application on a free port. call(method, path, { body, token }) sends a request. */
+/** Starts the application on a free port. call(method, path, { body, token, cookie }) sends a request. */
 async function startApp(env = {}) {
     const config = readConfig({
         DATABASE_URL: process.env.DATABASE_URL,
+        DATABASE_POOL_SIZE: process.env.DATABASE_POOL_SIZE,
         DATABASE_PREPARE: process.env.DATABASE_PREPARE,
         JWT_SECRET: 'only-for-tests-only-for-tests-only-for-tests',
         LOG_LEVEL: 'silent',
@@ -25,10 +26,14 @@ async function startApp(env = {}) {
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
 
-    async function call(method, path, { body, token } = {}) {
-        const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+    const url = `http://127.0.0.1:${server.address().port}`;
+
+    async function call(method, path, { body, token, cookie } = {}) {
+        const response = await fetch(url + path, {
             method,
-            headers: { ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }) },
+            headers: {
+                ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }), ...(cookie && { Cookie: cookie }),
+            },
             body: body && JSON.stringify(body),
         });
         const text = await response.text();
@@ -48,12 +53,12 @@ async function startApp(env = {}) {
             const index = mails.findIndex((entry) => entry.to === to && entry.text.includes(page));
             if (index < 0) continue;
             const [found] = mails.splice(index, 1);
-            return { ...found, token: found.text.match(/#([\w-]+)$/m)[1] };
+            return { ...found, token: found.text.match(/#([\w-]+)$/m)?.[1] };
         }
         throw new Error(`No email with ${page} came to ${to}`);
     }
 
-    return { call, register, mail, mails, stop: () => app.close() };
+    return { url, call, register, mail, mails, stop: () => app.close() };
 }
 
 module.exports = { startApp };

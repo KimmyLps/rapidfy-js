@@ -9,6 +9,7 @@ RapidfyJS has four dependencies. Each one reads a format that is easy to get wro
 | XML bodies | [`fast-xml-parser`](https://www.npmjs.com/package/fast-xml-parser) |
 | YAML files for the documentation | [`yaml`](https://www.npmjs.com/package/yaml) |
 | JWT, refresh tokens, signed cookies | Own code with HMAC SHA-256 from `node:crypto`. Signatures are compared with `timingSafeEqual` |
+| Login with Google and GitHub | Own code with `fetch()`: the authorization code flow of OAuth 2.0 with PKCE |
 | Passwords | scrypt from `node:crypto`, with settings that OWASP recommends |
 | Routing, validation, CORS, rate limits, static files, cache, jobs, idempotency | Own code |
 | Traces and metrics | Own code. It sends the OTLP and Prometheus formats, without the OpenTelemetry SDK |
@@ -20,6 +21,7 @@ RapidfyJS has four dependencies. Each one reads a format that is easy to get wro
 | --- | --- |
 | Tokens with `alg: none` or another algorithm | Only HS256 is accepted, whatever the token asks for |
 | Stolen refresh tokens | Each one works once. If an old one comes back later than 10 seconds after its use, the session ends |
+| Links that log a visitor in to the account of someone else, through Google or GitHub | `oauth()` accepts an answer only in the browser where the login started |
 | Paths such as `../secret.txt`, also when encoded | `static()` never leaves its folder, and skips names that start with a dot. `res.sendFile()` does the same when you pass `root` |
 | Very large bodies | Body parsers stop at 1 MB, also counted after unpacking |
 | Very large uploads | `formData()` accepts one file of up to 5 MB, and stores it under a random name |

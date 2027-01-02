@@ -853,6 +853,61 @@ declare namespace rapidfyJs {
     /** Sessions in Redis, with a client of the redis or ioredis package. */
     export function redisSessions(client: { eval(...args: any[]): any; publish(...args: any[]): any; duplicate(...args: any[]): any }, options?: { prefix?: string; timeout?: number }): SessionStore;
     export function auth<User = any>(options: AuthOptions<User>): Auth;
+
+    /** Who logged in, from finish(). */
+    export interface OAuthProfile<Data = any> {
+        provider: string;
+        /** Never changes at this provider. Store it to find the user again, and not the email. */
+        id: string;
+        email: string | null;
+        /** Whether the provider has checked the email at some time. */
+        emailVerified: boolean;
+        /** Whether the provider hands out the address itself, such as Google for gmail.com, so that it belongs to this user today. */
+        emailAuthoritative: boolean;
+        name: string | null;
+        picture: string | null;
+        /** Everything that the provider said about the user. */
+        raw: any;
+        /** What start() was given. */
+        data: Data;
+    }
+    export interface OAuthProvider {
+        /** Letters, digits, - and _. Begins the state, and names the cookie. */
+        name: string;
+        /** The name in messages. */
+        label?: string;
+        authorizeUrl: string;
+        tokenUrl: string;
+        /** Separated by spaces. */
+        scope?: string;
+        getProfile(context: {
+            /** What the tokenUrl answered. */
+            tokens: any;
+            /** Loads JSON from the provider with the access token. With `optional`, status 403 and 404 give null. */
+            get(url: string, options?: { optional?: boolean }): Promise<any>;
+            clientId: string;
+        }): Awaitable<{ id: string | number; email?: string | null; emailVerified?: boolean; emailAuthoritative?: boolean; name?: string | null; picture?: string | null; raw?: any } | null>;
+    }
+    export interface OAuthLogin {
+        readonly name: string;
+        readonly label: string;
+        /** Sends the browser to the provider. `data` is signed but readable, and finish() gives it back. */
+        start(req: Request<any, any>, res: Response, options?: { data?: any }): Response;
+        /** Checks what the browser brought back, and returns the user. Throws an HttpError: 400 to start again, or 502. */
+        finish<Data = any>(req: Request<any, any>, res: Response, answer?: { code?: string; state?: string; error?: string }): Promise<OAuthProfile<Data>>;
+    }
+    /** Login with Google, GitHub or another provider with OAuth 2.0. */
+    export function oauth(options: {
+        provider: 'google' | 'github' | OAuthProvider;
+        clientId: string;
+        clientSecret: string;
+        /** Where the provider sends people back to. Enter the same address there. */
+        callbackUrl: string;
+        /** Signs a cookie. At least 32 bytes; can be the secret of auth(). */
+        secret: string | Buffer | Array<string | Buffer>;
+        /** More parameters for the page of the provider, such as { prompt: 'select_account' }. */
+        params?: Record<string, string>;
+    }): OAuthLogin;
     export function hashPassword(password: string): Promise<string>;
     /** Pass undefined as the hash when the user does not exist; the answer is false. */
     export function verifyPassword(password: string, hash: string | null | undefined): Promise<boolean>;

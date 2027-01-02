@@ -12,6 +12,7 @@ function isEqual(a, b) {
     return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
+/** @returns {object|null} The object in a part of a token, or null if there is none. */
 function decode(part) {
     try {
         const value = JSON.parse(Buffer.from(part, 'base64url').toString('utf-8'));
@@ -39,4 +40,4 @@ function readToken(token, secrets) {
     return decode(parts[1]);
 }
 
-module.exports = { signToken, readToken, signature, isEqual };
+module.exports = { encode, decode, signToken, readToken, signature, isEqual };
