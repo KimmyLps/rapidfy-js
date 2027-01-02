@@ -231,16 +231,16 @@ RapidfyJS answers small API requests about 3 to 4 times as fast as Express 5. Wh
 
 | Requests per second | RapidfyJS | Express 5.3 |
 | --- | ---: | ---: |
-| Short JSON answer | 42,892 | 11,278 |
-| 10 middleware functions | 32,768 | 7,199 |
-| JSON body with validation (Express with zod) | 27,408 | 7,403 |
-| File of 10 KB | 13,290 | 5,254 |
-| JSON body with a list of 1,000 entries, validated (Express with zod) | 2,827 | 1,786 |
-| Large JSON answer, 500 entries | 2,669 | 2,568 |
+| Short JSON answer | 43,978 | 10,479 |
+| 10 middleware functions | 34,388 | 6,984 |
+| JSON body with validation (Express with zod) | 25,428 | 7,902 |
+| File of 10 KB | 12,091 | 5,038 |
+| JSON body with a list of 1,000 entries, validated (Express with zod) | 2,408 | 1,760 |
+| Large JSON answer, 500 entries | 2,797 | 2,267 |
 
 </details>
 
-Measured in December 2026 with version 2.2.0, on one CPU core with Node.js 22 and `NODE_ENV=production`: `wrk` with 64 connections, the median of 5 rounds. Rounds differ by 25% and more, and your application will differ too. The [benchmark folder](https://github.com/KimmyLps/rapidfy-js/blob/main/benchmark/README.md) has all results, and the scripts to repeat them.
+Measured in January 2027 with version 2.6.0, on one CPU core with Node.js 22 and `NODE_ENV=production`: `wrk` with 64 connections, the median of 5 rounds. Rounds differ by 25% and more, and your application will differ too. The [benchmark folder](https://github.com/KimmyLps/rapidfy-js/blob/main/benchmark/README.md) has all results, and the scripts to repeat them.
 
 Database queries with `sql` and `table()` take about as long as with the driver alone. For one row, they are faster with PostgreSQL, where they use prepared statements, and about 3 microseconds slower with MySQL:
 

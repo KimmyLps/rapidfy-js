@@ -33,7 +33,8 @@ function document({ site, base, title, description, address, body, className }) 
 <title>${escape(title)}</title>
 <meta name="description" content="${escape(description)}">
 ${address === undefined ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${site.url}${address}">
-<meta property="og:url" content="${site.url}${address}">`}
+<meta property="og:url" content="${site.url}${address}">`}${address === '' ? `
+<meta name="google-site-verification" content="${site.googleVerification}">` : ''}
 <meta property="og:title" content="${escape(title)}">
 <meta property="og:description" content="${escape(description)}">
 <meta property="og:type" content="website">
@@ -155,7 +156,7 @@ const RESULTS = [
   "errors": {
     "name": ["Name is required."],
     "email": ["Email must be a valid email address."],
-    "role": ["Role must be one of: admin,member."]
+    "role": ["Role must be one of: admin, member."]
   }
 }`,
     },
@@ -231,7 +232,7 @@ ${backdrop()}
 </section>
 <section class="speed">
     <h2>3 to 4 times as fast as Express for small requests</h2>
-    <p>Where most of the time goes into the data itself, the difference is small. Measured with version 2.2.0 on one CPU core. <a href="speed/">How it was measured, and how to repeat it</a></p>
+    <p>Where most of the time goes into the data itself, the difference is small. Measured with version 2.6.0 on one CPU core. <a href="speed/">How it was measured, and how to repeat it</a></p>
     <div class="picture" tabindex="0"><img class="chart in-light" src="assets/express-speed-light.svg" alt="Requests per second of RapidfyJS and Express 5.3. The speed page has the numbers as a table" loading="lazy"><img class="chart in-dark" src="assets/express-speed-dark.svg" alt="Requests per second of RapidfyJS and Express 5.3. The speed page has the numbers as a table" loading="lazy"></div>
 </section>
 </main>
