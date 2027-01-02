@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { ServerResponse, STATUS_CODES } = require('http');
 const path = require('path');
 const { pipeline } = require('stream');
+const contentDisposition = require('../utils/content-disposition');
 const { serializeCookie, sign } = require('../utils/cookies');
 const { resolveType } = require('../utils/mime');
 const { sendFile, isFresh } = require('../utils/send-file');
@@ -137,9 +138,7 @@ class Response extends ServerResponse {
 
     /** Sends a file as a download. */
     download(filePath, fileName = path.basename(filePath), options) {
-        const ascii = fileName.replace(/[^\x20-\x7e]|["\\%]/g, '_');
-        const encoded = encodeURIComponent(fileName).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
-        this.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`);
+        this.setHeader('Content-Disposition', contentDisposition('attachment', fileName));
         return this.sendFile(filePath, options);
     }
 

@@ -91,6 +91,20 @@ app.post('/login/code', { schema: { body: { challenge: 'required|string', code: 
 });
 // @ts-expect-error the issuer is missing
 rapidfyJs.twoFactor({ secret: 'a' });
+const storage: rapidfyJs.FileStorage = process.env.S3_BUCKET
+    ? rapidfyJs.s3Files({ bucket: 'a', endpoint: 'https://a.com', credentials: async () => ({ accessKeyId: 'a', secretAccessKey: 'b' }) })
+    : rapidfyJs.diskFiles('files');
+app.post('/files', { schema: { body: { file: 'required|file' } } }, async (req, res) => {
+    const { file } = req.valid.body;
+    const { key, size } = await storage.save(Array.isArray(file) ? file[0]! : file);
+    const link: string | null = await storage.link(key, { expiresIn: '1h', filename: 'a.pdf', inline: true });
+    res.json({ size: size.toFixed(), link });
+    (await storage.read(key)).destroy();
+    await storage.remove(key);
+});
+app.get('/files/:key', (req, res) => storage.send(res, req.params.key, { type: 'image/png', inline: true }));
+// @ts-expect-error the credentials are missing
+rapidfyJs.s3Files({ bucket: 'a', region: 'eu-central-1' });
 app.ws('/a/:id', { json: true, maxPayload: '64kb', origin: ['https://a.com'] }, auth.requireLogin, (socket, req) => { auth.closeOnExpiry(socket); socket.join(7).send(req.params.id); });
 app.ws('/b', auth.requireLogin, auth.requireRole('admin'), (socket) => socket.close(4000, 'bye'));
 app.ws('/c', { heartbeat: 0 }, (socket) => { socket.send(Buffer.from('a')); });

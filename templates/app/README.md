@@ -1,6 +1,6 @@
 # {{name}}
 
-An API built with [RapidfyJS](https://github.com/KimmyLps/rapidfy-js), with login (also with Google and GitHub, and in two steps), emails, PostgreSQL and tests.
+An API built with [RapidfyJS](https://github.com/KimmyLps/rapidfy-js), with login (also with Google and GitHub, and in two steps), emails, file uploads, PostgreSQL and tests.
 
 ```bash
 npm install
@@ -27,11 +27,13 @@ src/
   rate-limit.js    Limits for all routes, and for logins
   jobs.js          Work in the background, such as emails
   mailer.js        Sends emails, or prints them
+  storage.js       Keeps uploaded files in a bucket, or in a folder
   health.js        /health/live and /health/ready
   modules/
     accounts/      Register, log in, log out, confirm the email address, reset the password
     social-login/  Log in with Google and GitHub
     two-factor/    Two-step login with codes from an app
+    files/         Uploads that only their owner can open
     notes/         An example with an owner for each entry
 migrations/        Changes to the tables, in order
 public/            Files for the browser
@@ -80,9 +82,13 @@ Users with a confirmed email address can turn it on at `/login.html`. Their logi
 
 Keep a copy of `TWO_FACTOR_SECRET` in a safe place: without it, the codes of all apps are wrong. Another way to log in has to end with `logIn(userId)`, as in `accounts.routes.js`, and not with `auth.login()`, which skips the code.
 
+## Uploaded files
+
+`POST /api/files` takes a form with a `file`, and only its owner can open it again. Without settings, the files are in the folder `.files`. For several servers, or a host that empties its disk, keep them in a bucket of Amazon S3, Cloudflare R2 or another service with the same API: set the `S3_` variables in `.env`. `npm test` always uses a folder. [Where to get the keys, and large files](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md#uploaded-files)
+
 ## Go to production
 
-`.env.example` explains every setting. Set `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `TWO_FACTOR_SECRET` and, unless logins may end with every restart, `REDIS_URL`. To send emails, set `SMTP_URL`, `MAIL_FROM` and `APP_URL`; every email service shows its SMTP settings. Then run `npm ci --omit=dev` and `npm start`.
+`.env.example` explains every setting. Set `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `TWO_FACTOR_SECRET` and, unless logins may end with every restart, `REDIS_URL`. For uploaded files, set the `S3_` variables. To send emails, set `SMTP_URL`, `MAIL_FROM` and `APP_URL`; every email service shows its SMTP settings. Then run `npm ci --omit=dev` and `npm start`.
 
 Or start everything with Docker. It takes the secrets from `.env`:
 
@@ -92,7 +98,7 @@ docker compose up --build
 
 - Put a proxy with HTTPS in front, such as nginx, and set `TRUST_PROXY=1`. [An example for nginx](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/production.md)
 - Never use the `.env` of your computer on a server: create new secrets there.
-- Back up the database. Nothing here does that for you.
+- Back up the database, and the uploaded files if they are in a folder. Nothing here does that for you.
 - `.github/workflows/ci.yml` tests every pull request with a real PostgreSQL.
 
 ## Next

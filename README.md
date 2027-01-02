@@ -50,7 +50,7 @@ npm install
 npm run dev
 ```
 
-The project is ready to build on: login with a password, Google or GitHub, two-step login, emails to confirm an address or reset a password, PostgreSQL with migrations, checked settings, health checks, tests, Docker and CI. You need no database to start, because `npm run dev` brings one. [What is in it](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md)
+The project is ready to build on: login with a password, Google or GitHub, two-step login, emails to confirm an address or reset a password, file uploads, PostgreSQL with migrations, checked settings, health checks, tests, Docker and CI. You need no database to start, because `npm run dev` brings one. [What is in it](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md)
 
 ```
 my-app/
@@ -62,6 +62,7 @@ my-app/
       accounts/      Register, log in, confirm the email address, reset the password
       social-login/  Log in with Google and GitHub
       two-factor/    Two-step login with codes from an app
+      files/         Uploads, kept in a folder, Amazon S3 or Cloudflare R2
       notes/         An example: routes, and the SQL behind them
   migrations/        Changes to the tables
   tests/             Send real requests to the application
@@ -114,7 +115,7 @@ New to it? The [tutorial](https://kimmylps.github.io/rapidfy-js/tutorial/first-r
 | CORS, security headers, rate limits, compression, static files | [Middleware](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/middleware.md) |
 | Rules for the body, query and parameters, with messages in English and Thai | [Validation](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/validation.md) |
 | Cookies, files and live updates | [Requests and responses](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/requests-and-responses.md) |
-| Uploads with limits for size and type | [File uploads](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/file-uploads.md) |
+| Uploads with limits for size and type, kept on a disk, Amazon S3 or Cloudflare R2 | [File uploads](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/file-uploads.md) |
 | One place for errors, also from async code | [Errors](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/errors.md) |
 | PostgreSQL, MySQL, MariaDB and MongoDB, with transactions | [Databases](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/databases.md) |
 | **Connect to it** | |

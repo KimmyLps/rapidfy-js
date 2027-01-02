@@ -35,6 +35,8 @@ map $http_upgrade $connection_upgrade { default upgrade; '' ''; }
 
 Set `NODE_ENV=production`, and protect `/docs` with `guard` if the API is not public.
 
+If people upload files, raise the limit of nginx too, which is 1 MB: `client_max_body_size 11m;`. Several servers need a place for the files that all of them see: [Keep the files](file-uploads.md#keep-the-files).
+
 ## Redis Cluster
 
 Everything that takes a Redis client also takes one for a [Redis Cluster](https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/): `redisStore`, `redisSessions`, `redisCache`, `redisIdempotency`, `redisJobs` and `redisBroker`.

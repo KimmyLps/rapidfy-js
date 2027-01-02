@@ -60,10 +60,11 @@ async function develop(folder, readyPath, work) {
     const port = await freePort();
     const child = npm(folder, ['run', 'dev'], { PORT: String(port) });
     const call = async (method, url, { body, token } = {}) => {
+        const isForm = body instanceof FormData;
         const response = await fetch(`http://localhost:${port}${url}`, {
             method,
-            headers: { ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }) },
-            body: body && JSON.stringify(body),
+            headers: { ...(body && !isForm && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }) },
+            body: body && !isForm ? JSON.stringify(body) : body,
         });
         const text = await response.text();
         return { status: response.status, text, json: () => JSON.parse(text) };
@@ -112,6 +113,8 @@ async function checkApp(folder) {
     const logIn = async (call) => (await call('POST', '/api/auth/login', { body: account })).json().data.token;
     const readNotes = async (call) => (await call('GET', '/api/notes', { token: await logIn(call) })).json().data.map((note) => note.text);
 
+    let fileId;
+
     await develop(folder, '/health/ready', async ({ call, waitUntil, printed }) => {
         await checkPages(call);
         assert.ok((await call('GET', '/openapi.json')).text.includes('/api/order-items/{id}'));
@@ -130,11 +133,19 @@ async function checkApp(folder) {
         account.password = newPassword;
         assert.ok((await call('GET', '/login.html')).text.includes('Continue with Google'));
         assert.deepEqual((await call('GET', '/api/auth/social')).json().data, []); // No keys, no buttons.
+        const form = new FormData();
+        form.append('file', new Blob(['สวัสดี']), 'บันทึก.txt');
+        const upload = await call('POST', '/api/files', { body: form, token: await logIn(call) });
+        assert.equal(upload.status, 201, upload.text);
+        fileId = upload.json().data.id;
         await checkRestart(path.join(folder, 'src/app.js'), { call, waitUntil });
         assert.deepEqual(await readNotes(call), ['สวัสดี']);
     });
-    // The database in .data is still there the next time.
-    await develop(folder, '/health/ready', async ({ call }) => assert.deepEqual(await readNotes(call), ['สวัสดี']));
+    // The database in .data and the files in .files are still there the next time.
+    await develop(folder, '/health/ready', async ({ call }) => {
+        assert.deepEqual(await readNotes(call), ['สวัสดี']);
+        assert.equal((await call('GET', `/api/files/${fileId}/content`, { token: await logIn(call) })).text, 'สวัสดี');
+    });
 }
 
 async function checkMinimal(folder) {

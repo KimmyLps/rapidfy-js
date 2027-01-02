@@ -25,6 +25,7 @@ npm run dev   # Starts examples/v1 with documentation at http://localhost:3000/d
 | `npm run test:new-project` | Projects from `npx rapidfy-js new`: installs them, runs their tests and opens them. Works on Windows, macOS and Linux |
 | `npm run test:tutorial` | The [tutorial](docs/tutorial/first-route.md): saves its files, runs its commands, and compares the answers with the text. Needs bash, `curl` and the ports 3000, 5432 and 5433 |
 | `npm run test:databases` | Real MySQL, MariaDB, PostgreSQL, MongoDB and Redis servers. They must be running. The `databases` job in [`ci-package.yml`](.github/workflows/ci-package.yml) shows which ones, and runs them for every pull request |
+| `npm run test:storage` | `s3Files()` against a real server with the API of S3. The `databases` job shows how to start one with Docker. Set `S3_BUCKET` and the other `S3_` variables to try a bucket of your own |
 
 ## The website
 

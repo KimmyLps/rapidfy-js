@@ -33,4 +33,4 @@ function resolveType(type) {
     return type.includes('/') ? type : withCharset(TYPES[type.replace(/^\./, '').toLowerCase()] || 'application/octet-stream');
 }
 
-module.exports = { mimeType, resolveType, isText };
+module.exports = { mimeType, resolveType, withCharset };

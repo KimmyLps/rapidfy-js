@@ -14,11 +14,13 @@ my-app/
     rate-limit.js    Limits for all routes, and for logins
     jobs.js          Work in the background, such as emails
     mailer.js        Sends emails, or prints them
+    storage.js       Keeps uploaded files in a bucket, or in a folder
     health.js        /health/live and /health/ready
     modules/
       accounts/      Register, log in, log out, confirm the email address, reset the password
       social-login/  Log in with Google and GitHub
       two-factor/    Two-step login with codes from an app
+      files/         Uploads that only their owner can open
       notes/         An example with an owner for each entry
   migrations/        Changes to the tables, in order
   public/            Files for the browser
@@ -49,7 +51,7 @@ npm test
 | --- | --- |
 | `src/modules/orders/orders.routes.js` | Routes to list, add, show, change and delete orders, with a rule for each field |
 | `src/modules/orders/orders.store.js` | The queries. Every user reaches only their own orders |
-| `migrations/005_orders.sql` | The table, with the next free number |
+| `migrations/006_orders.sql` | The table, with the next free number |
 | `tests/orders.test.js` | Tests for all routes |
 
 It also adds the routes to `src/app.js`, so they are at `/api/orders` and in the documentation. The files are yours: change what you need. If a file, a table or a name exists already, the command says so and changes nothing.
@@ -175,13 +177,46 @@ If you add another way to log in, end it with `logIn(userId)` from `src/modules/
 
 To add this to a project from before, create a new one next to it and copy `src/modules/two-factor`, `public/two-factor.js`, `tests/two-factor.test.js` and `004_two_factor.sql`, with the next free number. Add a `TWO_FACTOR_SECRET` to `.env`, and compare `auth.js`, `app.js`, `config.js`, `compose.yaml`, the two other modules for logins, `login.html`, `login.js`, `style.css` and `tests/helpers.js`.
 
+## Uploaded files
+
+| Route | |
+| --- | --- |
+| `POST /api/files` | Uploads the `file` of a form, up to 10 MB |
+| `GET /api/files` | Lists the files of the user |
+| `GET /api/files/:id` | Shows the name, type and size |
+| `GET /api/files/:id/content` | Opens the file. What could contain a script, such as HTML, is a download |
+| `DELETE /api/files/:id` | Deletes it |
+
+Without settings, the files are in the folder `.files`, which is enough during development and for one server. With Docker, they are in a volume. For several servers, or a host that empties its disk with every new version, use a bucket:
+
+1. Create a private bucket, and a key that can read and write only this bucket: [an API token of Cloudflare R2](https://developers.cloudflare.com/r2/api/tokens/) with "Object Read & Write", or [an access key of Amazon S3](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html) for a user that may use `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket`. Without the last one, S3 does not say that a file is missing, and the log shows AccessDenied.
+2. Put them into the settings of the server:
+
+```bash
+S3_BUCKET=my-app-files
+S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com   # Cloudflare R2
+#S3_REGION=eu-central-1                                     # Amazon S3, in place of the endpoint
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
+```
+
+Files that were in the folder before do not move by themselves. Copy them into the bucket under the same names, for example with [rclone](https://rclone.org/s3/).
+
+* A user can have 500 MB, and upload 30 files per minute. The numbers are in `src/modules/files/files.routes.js`.
+* The proxy in front of the server has a limit for uploads too. In nginx, it is 1 MB until you set `client_max_body_size 11m;`.
+* For large files and videos, give out links of the bucket, so that they do not pass through your server: [File uploads](file-uploads.md#keep-the-files).
+* If you delete an account in the database, its files stay in the bucket. Delete them first, with the keys in the table `files`.
+
+To add this to a project from before, create a new one next to it and copy `src/storage.js`, `src/modules/files`, `tests/files.test.js` and `005_files.sql`, with the next free number. Compare `app.js`, `config.js`, `server.js`, `compose.yaml`, `Dockerfile`, `.gitignore`, `.dockerignore` and `tests/helpers.js`.
+
 ## Before the first users
 
 * Create new values for `JWT_SECRET`, `TWO_FACTOR_SECRET` and the database password on the server. `.env.example` explains every setting.
 * Set `SMTP_URL`, `MAIL_FROM` and `APP_URL`. Without a mail server, the server sends no emails and says so when it starts.
 * Set `REDIS_URL`. Without it, logins end when the server restarts, and several servers do not share them.
 * Put a proxy with HTTPS in front, and set `TRUST_PROXY=1`, so that rate limits see the address of the visitor: [Going to production](production.md).
-* Back up the database.
+* Set the `S3_` variables if there are several servers, or if the host empties its disk.
+* Back up the database, and the folder with the uploaded files if there is no bucket.
 * `/docs` is off when `NODE_ENV=production`. Set `DOCS=true` for a public API.
 
 ## A small project

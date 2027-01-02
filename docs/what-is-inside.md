@@ -5,6 +5,7 @@ RapidfyJS has four dependencies. Each one reads a format that is easy to get wro
 | Part | Built on |
 | --- | --- |
 | File uploads | [`busboy`](https://www.npmjs.com/package/busboy) reads the form |
+| Files on Amazon S3 and Cloudflare R2 | Own code with `node:https`, which signs each request with AWS Signature Version 4. CI tests it against a real server |
 | WebSocket | [`ws`](https://www.npmjs.com/package/ws) does the handshake and reads the messages |
 | XML bodies | [`fast-xml-parser`](https://www.npmjs.com/package/fast-xml-parser) |
 | YAML files for the documentation | [`yaml`](https://www.npmjs.com/package/yaml) |
@@ -26,6 +27,7 @@ RapidfyJS has four dependencies. Each one reads a format that is easy to get wro
 | Paths such as `../secret.txt`, also when encoded | `static()` never leaves its folder, and skips names that start with a dot. `res.sendFile()` does the same when you pass `root` |
 | Very large bodies | Body parsers stop at 1 MB, also counted after unpacking |
 | Very large uploads | `formData()` accepts one file of up to 5 MB, and stores it under a random name |
+| Uploaded pages with scripts | `send()` of [`diskFiles()` and `s3Files()`](file-uploads.md#keep-the-files) makes files a download, and shows only types that cannot contain scripts |
 | `__proto__` in JSON, forms and query strings | The key is dropped |
 | XML that grows when it is read | A document with a DOCTYPE is refused |
 | Other websites that open WebSockets with a visitor's cookies | Only pages of the same host may connect, unless you set `origin` |

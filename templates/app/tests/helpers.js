@@ -2,19 +2,24 @@
 
 const { randomUUID } = require('crypto');
 const { once } = require('events');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
 const { createApp } = require('../src/app');
 const { readConfig } = require('../src/config');
 const database = require('../src/database');
 
-/** Starts the application on a free port. call(method, path, { body, token, cookie }) sends a request. */
+/** Starts the application on a free port. call(method, path, { body, token, cookie }) sends a request. A body is JSON, or a form with files. */
 async function startApp(env = {}) {
+    const filesFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'files-'));
     const config = readConfig({
         DATABASE_URL: process.env.DATABASE_URL,
         DATABASE_POOL_SIZE: process.env.DATABASE_POOL_SIZE,
         DATABASE_PREPARE: process.env.DATABASE_PREPARE,
         JWT_SECRET: 'only-for-tests-only-for-tests-only-for-tests',
         TWO_FACTOR_SECRET: 'another-one-for-tests-another-one-for-tests',
+        FILES_FOLDER: filesFolder,
         LOG_LEVEL: 'silent',
         RATE_LIMIT: '100000',
         LOGIN_RATE_LIMIT: '100000',
@@ -29,13 +34,14 @@ async function startApp(env = {}) {
 
     const url = `http://127.0.0.1:${server.address().port}`;
 
-    async function call(method, path, { body, token, cookie } = {}) {
-        const response = await fetch(url + path, {
+    async function call(method, address, { body, token, cookie } = {}) {
+        const isForm = body instanceof FormData;
+        const response = await fetch(url + address, {
             method,
             headers: {
-                ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }), ...(cookie && { Cookie: cookie }),
+                ...(body && !isForm && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }), ...(cookie && { Cookie: cookie }),
             },
-            body: body && JSON.stringify(body),
+            body: body && !isForm ? JSON.stringify(body) : body,
         });
         const text = await response.text();
         return { status: response.status, body: text ? JSON.parse(text) : null };
@@ -59,7 +65,12 @@ async function startApp(env = {}) {
         throw new Error(`No email with ${page} came to ${to}`);
     }
 
-    return { url, call, register, mail, mails, stop: () => app.close() };
+    async function stop() {
+        await app.close();
+        fs.rmSync(filesFolder, { recursive: true, force: true });
+    }
+
+    return { url, call, register, mail, mails, stop };
 }
 
 module.exports = { startApp };
