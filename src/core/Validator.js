@@ -253,6 +253,7 @@ function checkValue(run, source, target, key) {
         return;
     }
 
+    run.isUpload = isUpload;
     const present = isPresent(value);
     const isEmpty = value === null || (!present && typeof value === 'string' && entry.skipsEmptyText);
     let failure = null;
@@ -319,7 +320,7 @@ function runRules(req, sources, compiled, options = {}) {
         }
     }
 
-    const run = { req, data, text, options, validated: {}, errors: {}, errorCount: 0, entry: null, path: null, coerceTo: null };
+    const run = { req, data, text, options, validated: {}, errors: {}, errorCount: 0, entry: null, path: null, coerceTo: null, isUpload: false };
     for (const entry of compiled) {
         if (run.errorCount === MAX_ERRORS) break;
         run.entry = entry;

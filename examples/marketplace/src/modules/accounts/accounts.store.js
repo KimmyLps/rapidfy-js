@@ -57,6 +57,12 @@ const resetPassword = (token, passwordHash, endLogins) => transaction(async (cli
         )
         RETURNING user_id AS "userId"`;
     if (!link) return false;
+    // The first time that the address is confirmed, keys and webhooks start from nothing too.
+    const [{ isNew }] = await tx.sql`SELECT email_verified_at IS NULL AS "isNew" FROM users WHERE id = ${link.userId} FOR UPDATE`;
+    if (isNew) {
+        await tx.sql`DELETE FROM api_keys WHERE created_by = ${link.userId}`;
+        await tx.sql`DELETE FROM webhooks WHERE created_by = ${link.userId}`;
+    }
     // The link came by email, so the address is confirmed as well.
     await tx.sql`
         UPDATE users SET password_hash = ${passwordHash}, email_verified_at = COALESCE(email_verified_at, now())

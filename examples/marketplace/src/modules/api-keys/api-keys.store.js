@@ -11,7 +11,7 @@ const allColumns = table('api_keys', { camelCase: true });
 const list = (owner) => keys.find({ where: ownerColumns(owner), orderBy: { createdAt: 'desc' } });
 
 /** Without those that a new one has replaced. */
-const count = (owner) => keys.count({ ...ownerColumns(owner), replacedAt: null });
+const count = (owner, tx) => tx.table(keys).count({ ...ownerColumns(owner), replacedAt: null });
 
 const create = (owner, { name, keyHash, start, scopes, expiresAt, createdBy }, tx) => tx.table(keys).insert({
     ...ownerColumns(owner), name, keyHash, start, scopes, expiresAt, createdBy,

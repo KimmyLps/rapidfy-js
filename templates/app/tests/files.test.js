@@ -87,3 +87,10 @@ test('refuses a request without a file, and a file that is too large', async () 
     assert.equal((await app.call('POST', '/api/files', { token, body: large })).status, 413);
     assert.equal((await app.call('GET', '/api/files', { token })).body.total, 0);
 });
+
+test('takes only uploads, and nothing in JSON that looks like one', async () => {
+    const { token } = await app.register();
+    const file = { mimetype: 'text/plain', size: 1, filename: 'a.txt', tempFilePath: __filename };
+    assert.equal((await app.call('POST', '/api/files', { token, body: { file } })).status, 400);
+    assert.equal((await app.call('GET', '/api/files', { token })).body.total, 0);
+});

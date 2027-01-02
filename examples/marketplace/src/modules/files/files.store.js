@@ -20,7 +20,7 @@ const findPublic = (id) => files.first([
     sql`NOT EXISTS (SELECT 1 FROM organizations WHERE owner_type = 'organization' AND organizations.id::text = owner_id AND deleted_at IS NOT NULL)`,
 ], { columns: stored });
 
-const create = (owner, { name, type, size, isPublic, storageKey, createdBy }) => files.insert({
+const create = (owner, { name, type, size, isPublic, storageKey, createdBy }, tx) => tx.table(files).insert({
     ...ownerColumns(owner), name, type, size, isPublic, storageKey, createdBy,
 });
 
@@ -30,9 +30,9 @@ const update = (owner, id, { isPublic }, tx) => tx.table(files).updateOne({ ...o
 const remove = (owner, id, tx) => tx.table(files).delete({ ...ownerColumns(owner), id });
 
 /** How many bytes all files of an owner have. */
-async function usedBytes(owner) {
+async function usedBytes(owner, { sql: run } = { sql }) {
     const { ownerType, ownerId } = ownerColumns(owner);
-    return Number((await sql`SELECT coalesce(sum(size), 0) AS bytes FROM files WHERE owner_type = ${ownerType} AND owner_id = ${ownerId}`)[0].bytes);
+    return Number((await run`SELECT coalesce(sum(size), 0) AS bytes FROM files WHERE owner_type = ${ownerType} AND owner_id = ${ownerId}`)[0].bytes);
 }
 
 /** Removes the content of a file from the storage, after its row was deleted. If this fails, the job tries again. */

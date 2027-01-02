@@ -4,6 +4,14 @@
 
 - Error messages of the rules `in`, `not_in` and `mimes` have a space after each comma: `Role must be one of: admin, member.` If your tests compare the whole message, change them. The code of the error and the names of the fields stay the same.
 
+## 2.6.1
+
+Please update from every earlier 2.x version.
+
+- The rules `file` and `mimes` are stricter about what counts as an upload: what came through `formData()`, or what your own middleware has put into `req.files`.
+- `save()`, `send()` and `link()` of `diskFiles()` and `s3Files()` treat a file as plain bytes if its type is not a single valid one.
+- New projects from `npx rapidfy-js new` are stricter about the limits in `src/limits.js`, the ids of organizations, open invitations after a change of roles, and keys and webhooks after a new password. For a project you have, copy the changes in `src/access.js`, `src/owner.js` and the modules `accounts`, `api-keys`, `files`, `organizations` and `webhooks`.
+
 ## 2.6.0
 
 - `apiKeys()` lets other systems call the API with a key, which has scopes and can end. Your database only needs its hash. [How to use it](docs/api-keys.md)
