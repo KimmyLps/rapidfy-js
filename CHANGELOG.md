@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.6.0
 
 - `apiKeys()` lets other systems call the API with a key, which has scopes and can end. Your database only needs its hash. [How to use it](docs/api-keys.md)
 - `receiveWebhook()` checks the signature of webhooks from Stripe, Omise, GitHub, and every service that follows Standard Webhooks. `webhooks()` signs and sends them, only to public addresses. [How to use them](docs/webhooks.md)
