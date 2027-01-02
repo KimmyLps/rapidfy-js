@@ -9,15 +9,31 @@ const MAX_PER_USER = 500 * MB;
 
 const params = { id: 'required|uuid' };
 
-/** Files that only their owner can see. */
+/** Files of users. Everyone can open those that their owner made public, and only the owner all others. */
 function fileRoutes({ auth, limit, storage }) {
     const router = rapidfyJs.Router({ prefix: '/files', tags: ['Files'] });
-    router.use(auth.requireLogin);
-    router.use(limit('upload', 30, { key: (req) => req.user.sub, skip: (req) => req.method !== 'POST' }));
-    // The upload waits in a temporary folder until the request has been checked. It is deleted after the answer.
-    router.use(rapidfyJs.formData({ maxFileSize: MAX_FILE, autoCleanup: true }));
 
-    router.get('/', {
+    // Without requireLogin, because visitors see public files too.
+    router.get('/:id/content', {
+        summary: 'Open a file',
+        description: 'A public file needs no login. Images, PDF, audio, video and plain text can be shown by a browser. Everything else is a download.',
+        schema: { params },
+        responses: { 200: 'The content', 404: 'There is no such file, or it is private and not yours' },
+    }, auth.optionalLogin, async (req, res) => {
+        const { name, type, isPublic, storageKey } = found(await files.findOpen(req.user?.sub, req.valid.params.id));
+        // Browsers and proxies can keep a public file for an hour, also after it became private.
+        if (isPublic) res.set('Cache-Control', 'public, max-age=3600');
+        await storage.send(res, storageKey, { type, filename: name, inline: true });
+    });
+
+    // The middleware of a router runs for all of its routes, so those for the owner have one of their own.
+    const own = rapidfyJs.Router();
+    own.use(auth.requireLogin);
+    own.use(limit('upload', 30, { key: (req) => req.user.sub, skip: (req) => req.method !== 'POST' }));
+    // The upload waits in a temporary folder until the request has been checked. It is deleted after the answer.
+    own.use(rapidfyJs.formData({ maxFileSize: MAX_FILE, autoCleanup: true }));
+
+    own.get('/', {
         summary: 'List my files',
         schema: { query: { page: 'integer|between:1,10000', limit: 'integer|between:1,100' } },
     }, async (req, res) => {
@@ -26,21 +42,21 @@ function fileRoutes({ auth, limit, storage }) {
         res.json({ data: rows, page, limit: perPage, total });
     });
 
-    router.post('/', {
+    own.post('/', {
         summary: 'Upload a file',
-        description: 'As multipart/form-data, up to 10 MB.',
-        schema: { body: { file: 'required|file' } },
+        description: 'As multipart/form-data, up to 10 MB. Only you can open it, unless isPublic is true.',
+        schema: { body: { file: 'required|file', isPublic: 'boolean' } },
         responses: { 201: 'The new file', 413: 'The file is too large, or there is no space left for your files' },
         timeout: 120_000, // For slow connections.
     }, async (req, res) => {
-        const { file } = req.valid.body;
+        const { file, isPublic } = req.valid.body;
         if (Array.isArray(file)) throw new rapidfyJs.HttpError(400, 'Send one file at a time');
         if (await files.usedBytes(req.user.sub) + file.size > MAX_PER_USER) {
             throw new rapidfyJs.HttpError(413, 'There is no space left for your files. Delete some first.');
         }
         const { key, size, type } = await storage.save(file);
         try {
-            const data = await files.create(req.user.sub, { name: file.filename || 'file', type, size, storageKey: key });
+            const data = await files.create(req.user.sub, { name: file.filename || 'file', type, size, isPublic, storageKey: key });
             res.status(201).json({ data });
         } catch (err) {
             await storage.remove(key); // Otherwise nobody would know about it.
@@ -48,7 +64,7 @@ function fileRoutes({ auth, limit, storage }) {
         }
     });
 
-    router.get('/:id', {
+    own.get('/:id', {
         summary: 'Show what is known about a file',
         schema: { params },
         responses: { 404: 'No file of yours has this id' },
@@ -56,17 +72,15 @@ function fileRoutes({ auth, limit, storage }) {
         res.json({ data: found(await files.find(req.user.sub, req.valid.params.id)) });
     });
 
-    router.get('/:id/content', {
-        summary: 'Open a file',
-        description: 'Images, PDF, audio, video and plain text can be shown by a browser. Everything else is a download.',
-        schema: { params },
-        responses: { 200: 'The content', 404: 'No file of yours has this id' },
+    own.patch('/:id', {
+        summary: 'Make a file public or private',
+        schema: { params, body: { isPublic: 'required|boolean' } },
+        responses: { 404: 'No file of yours has this id' },
     }, async (req, res) => {
-        const { name, type, storageKey } = found(await files.findStored(req.user.sub, req.valid.params.id));
-        await storage.send(res, storageKey, { type, filename: name, inline: true });
+        res.json({ data: found(await files.update(req.user.sub, req.valid.params.id, req.valid.body)) });
     });
 
-    router.delete('/:id', {
+    own.delete('/:id', {
         summary: 'Delete a file',
         schema: { params },
         responses: { 204: 'Deleted', 404: 'No file of yours has this id' },
@@ -78,6 +92,7 @@ function fileRoutes({ auth, limit, storage }) {
         res.sendStatus(204);
     });
 
+    router.use(own);
     return router;
 }
 

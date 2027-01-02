@@ -64,6 +64,7 @@ app.get('/photos/:id', async (req, res) => {
 
 * **Files are downloads**, unless you pass `inline: true`. Then browsers show images, PDF, audio, video and plain text. Everything else stays a download, because an HTML or SVG file can contain scripts, which would run as a part of your site.
 * **Access is up to you.** Keep the bucket private, store the key in your database, and look up who may open the file, as above.
+* **Shared files:** if several people manage something, such as the products of a shop, store the key with it and check their role, and not who uploaded the file: [an example](shared-pictures.md).
 * **Large files:** with `send()`, they pass through your server. To spare it that, send people to the bucket:
 
 ```javascript

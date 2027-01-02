@@ -70,7 +70,10 @@ async function startApp(env = {}) {
         fs.rmSync(filesFolder, { recursive: true, force: true });
     }
 
-    return { url, call, register, mail, mails, stop };
+    /** The names of the files in the storage. */
+    const storedFiles = () => fs.readdirSync(filesFolder);
+
+    return { url, call, register, mail, mails, storedFiles, stop };
 }
 
 module.exports = { startApp };

@@ -105,8 +105,25 @@ async function checkRestart(file, { call, waitUntil }) {
     await waitUntil('restarted after a change', async () => (await call('GET', '/openapi.json')).text.includes('Changed title'));
 }
 
+/** Does what docs/shared-pictures.md says. */
+function addProducts(folder) {
+    const guide = fs.readFileSync(path.join(__dirname, '../docs/shared-pictures.md'), 'utf8').replaceAll('\r\n', '\n');
+    const blocks = [...guide.matchAll(/^```\w+ title="([^"]+)"\n([^]*?)^```$/gm)];
+    assert.equal(blocks.length, 4);
+    for (const [, file, code] of blocks) {
+        const target = path.join(folder, file.replace('006_', '900_')); // The order module has taken the next number.
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, code);
+    }
+    const [, load, use] = guide.match(/next to the others:\n\n```javascript\n(.+)\n\n(.+)\n```/);
+    const app = path.join(folder, 'src/app.js');
+    const source = fs.readFileSync(app, 'utf8');
+    fs.writeFileSync(app, source.replace("const { createLimiter }", `${load}\n$&`).replace('    if (config.docs)', `    ${use}\n\n$&`));
+}
+
 async function checkApp(folder) {
     await run(folder, ['exec', '--', 'rapidfy-js', 'add', 'order-items', 'title:string', 'price:integer', 'paid:boolean', 'dueDate:date', 'note:text:optional']);
+    addProducts(folder);
     await run(folder, ['test']);
     const account = { name: 'Kim', email: 'kim@example.com', password: 'correct horse' };
     const newPassword = 'another horse';
@@ -137,6 +154,7 @@ async function checkApp(folder) {
         form.append('file', new Blob(['สวัสดี']), 'บันทึก.txt');
         const upload = await call('POST', '/api/files', { body: form, token: await logIn(call) });
         assert.equal(upload.status, 201, upload.text);
+        assert.equal((await call('GET', `/api/files/${upload.json().data.id}/content`)).status, 404); // Private, unless the owner says so.
         fileId = upload.json().data.id;
         await checkRestart(path.join(folder, 'src/app.js'), { call, waitUntil });
         assert.deepEqual(await readNotes(call), ['สวัสดี']);

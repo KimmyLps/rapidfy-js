@@ -3,7 +3,8 @@
 ## Unreleased
 
 - `s3Files()` keeps uploaded files in a bucket of Amazon S3, Cloudflare R2 or another service with the same API, so that several servers share them, without extra packages. `diskFiles()` has the same methods for a folder, such as during development. [How to use them](docs/file-uploads.md#keep-the-files)
-- New projects from `npx rapidfy-js new` have routes to upload, list, open and delete files. The files are in the folder `.files`, or in a bucket after you set the `S3_` variables. [How it works, and how to add it to a project you have](docs/project-structure.md#uploaded-files)
+- New projects from `npx rapidfy-js new` have routes to upload, list, open and delete files. A file is private, or public for everyone. The files are in the folder `.files`, or in a bucket after you set the `S3_` variables. [How it works, and how to add it to a project you have](docs/project-structure.md#uploaded-files)
+- New projects know who is an admin: list the addresses in `ADMIN_EMAILS`, and use `requireAdmin` in your routes. [An example with products that several admins manage](docs/shared-pictures.md)
 - `twoFactor()` adds a second step to a login: codes from an app such as Google Authenticator, with a QR code to set it up and recovery codes for a lost phone, without extra packages. [How to use it](docs/login.md#two-step-login)
 - New projects from `npx rapidfy-js new` have it, for logins with a password, Google and GitHub. They have a new setting, `TWO_FACTOR_SECRET`. [How it works, and how to add it to a project you have](docs/project-structure.md#two-step-login)
 - `oauth()` logs people in with Google, GitHub or another service with OAuth 2.0, with PKCE and without extra packages. [How to use it](docs/login.md#login-with-google-and-github)

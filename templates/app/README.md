@@ -33,7 +33,7 @@ src/
     accounts/      Register, log in, log out, confirm the email address, reset the password
     social-login/  Log in with Google and GitHub
     two-factor/    Two-step login with codes from an app
-    files/         Uploads that only their owner can open
+    files/         Uploads, private or public
     notes/         An example with an owner for each entry
 migrations/        Changes to the tables, in order
 public/            Files for the browser
@@ -68,6 +68,16 @@ router.use(auth.requireLogin, requireVerifiedEmail);
 
 The texts are in `src/modules/accounts/accounts.emails.js`. To use pages of your own, change the addresses there.
 
+## Admins
+
+List their addresses in `ADMIN_EMAILS`, and add `requireAdmin` to the routes that only they can use. They have to confirm their address first.
+
+```js
+const { requireAdmin } = require('../accounts/require-admin');
+
+router.use(auth.requireLogin, requireAdmin(config));
+```
+
 ## Login with Google and GitHub
 
 Put their keys into `.env`, and the buttons appear at `/login.html`. `.env.example` says where to get the keys, and which address to enter there.
@@ -84,7 +94,7 @@ Keep a copy of `TWO_FACTOR_SECRET` in a safe place: without it, the codes of all
 
 ## Uploaded files
 
-`POST /api/files` takes a form with a `file`, and only its owner can open it again. Without settings, the files are in the folder `.files`. For several servers, or a host that empties its disk, keep them in a bucket of Amazon S3, Cloudflare R2 or another service with the same API: set the `S3_` variables in `.env`. `npm test` always uses a folder. [Where to get the keys, and large files](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md#uploaded-files)
+`POST /api/files` takes a form with a `file`, and only its owner can open it again. With `isPublic=true`, everyone can open it, and still only the owner can change or delete it. Pictures that several admins manage, such as those of products, [belong to the product](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/shared-pictures.md) and not to a user. Without settings, the files are in the folder `.files`. For several servers, or a host that empties its disk, keep them in a bucket of Amazon S3, Cloudflare R2 or another service with the same API: set the `S3_` variables in `.env`. `npm test` always uses a folder. [Where to get the keys, and large files](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md#uploaded-files)
 
 ## Go to production
 

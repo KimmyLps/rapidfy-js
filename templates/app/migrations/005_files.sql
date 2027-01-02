@@ -6,6 +6,7 @@ CREATE TABLE files (
     type text NOT NULL, -- As the sender has said.
     size integer NOT NULL,
     storage_key text NOT NULL UNIQUE,
+    is_public boolean NOT NULL DEFAULT false, -- Whether everyone can open it, such as the picture of a product.
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX files_of_user ON files (user_id, created_at DESC);

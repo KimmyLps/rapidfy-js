@@ -8,9 +8,10 @@ let app;
 before(async () => { app = await startApp(); });
 after(() => app.stop());
 
-function form(content, name, type) {
+function form(content, name, type, fields = {}) {
     const body = new FormData();
     body.append('file', new Blob([content], { type }), name);
+    for (const [field, value] of Object.entries(fields)) body.append(field, value);
     return body;
 }
 const open = (id, token, headers) => fetch(`${app.url}/api/files/${id}/content`, { headers: { Authorization: `Bearer ${token}`, ...headers } });
@@ -21,7 +22,7 @@ test('uploads, lists, opens and deletes a file', async () => {
     assert.equal(status, 201);
     const { id, createdAt, ...rest } = body.data;
     assert.ok(createdAt);
-    assert.deepEqual(rest, { name: 'บันทึก.txt', type: 'text/plain', size: 18 });
+    assert.deepEqual(rest, { name: 'บันทึก.txt', type: 'text/plain', size: 18, isPublic: false });
 
     assert.deepEqual((await app.call('GET', '/api/files', { token })).body, { data: [body.data], page: 1, limit: 20, total: 1 });
     assert.deepEqual((await app.call('GET', `/api/files/${id}`, { token })).body.data, body.data);
@@ -47,6 +48,29 @@ test('nobody reaches the files of someone else', async () => {
     assert.equal((await open(body.data.id, other.token)).status, 404);
     assert.equal((await app.call('DELETE', path, { token: other.token })).status, 404);
     assert.equal(await (await open(body.data.id, owner.token)).text(), 'Secret');
+});
+
+test('everyone can open a public file, and only the owner can change it', async () => {
+    const owner = await app.register();
+    const other = await app.register();
+    const { body } = await app.call('POST', '/api/files', { token: owner.token, body: form('A picture', 'a.png', 'image/png', { isPublic: 'true' }) });
+    assert.equal(body.data.isPublic, true);
+    const path = `/api/files/${body.data.id}`;
+
+    const answer = await fetch(`${app.url}${path}/content`); // As an <img> does it, without a token.
+    assert.deepEqual([answer.status, await answer.text()], [200, 'A picture']);
+    assert.equal(answer.headers.get('cache-control'), 'public, max-age=3600');
+    assert.equal((await open(body.data.id, other.token)).status, 200);
+
+    assert.equal((await app.call('GET', path)).status, 401);
+    assert.equal((await app.call('PATCH', path, { body: { isPublic: false } })).status, 401);
+    assert.equal((await app.call('PATCH', path, { token: other.token, body: { isPublic: false } })).status, 404);
+    assert.equal((await app.call('DELETE', path, { token: other.token })).status, 404);
+
+    assert.equal((await app.call('PATCH', path, { token: owner.token, body: { isPublic: false } })).body.data.isPublic, false);
+    assert.equal((await fetch(`${app.url}${path}/content`)).status, 404);
+    const own = await open(body.data.id, owner.token);
+    assert.deepEqual([own.status, own.headers.get('cache-control')], [200, 'private, no-cache']);
 });
 
 test('a page from a user is a download, and never opens as a page of this site', async () => {

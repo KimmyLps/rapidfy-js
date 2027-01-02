@@ -20,7 +20,7 @@ my-app/
       accounts/      Register, log in, log out, confirm the email address, reset the password
       social-login/  Log in with Google and GitHub
       two-factor/    Two-step login with codes from an app
-      files/         Uploads that only their owner can open
+      files/         Uploads, private or public
       notes/         An example with an owner for each entry
   migrations/        Changes to the tables, in order
   public/            Files for the browser
@@ -104,6 +104,22 @@ APP_URL=https://www.example.com
 
 If your project is from before these emails, create a new one next to it and copy `src/mailer.js`, `src/jobs.js`, `src/modules/accounts`, the pages and `002_email_tokens.sql`. Give the migration the next free number, and compare `app.js`, `server.js`, `config.js` and `rate-limit.js`. Accounts that exist already count as not confirmed.
 
+## Admins
+
+Some routes are only for the people who run the application. List their addresses in `ADMIN_EMAILS`, and add `requireAdmin` to these routes:
+
+```bash
+ADMIN_EMAILS=kim@example.com,ann@example.com
+```
+
+```javascript
+const { requireAdmin } = require('../accounts/require-admin');
+
+router.use(auth.requireLogin, requireAdmin(config)); // `config` comes from createApp() in src/app.js
+```
+
+They have to confirm their address first, so nobody becomes an admin by registering with the address of someone else. A change counts after a restart of the server, also for people who are logged in. For more roles than this one, store them in the table `users` and use [`auth.requireRole()`](login.md).
+
 ## Login with Google and GitHub
 
 It is off until you add the keys of a provider to `.env`:
@@ -181,11 +197,14 @@ To add this to a project from before, create a new one next to it and copy `src/
 
 | Route | |
 | --- | --- |
-| `POST /api/files` | Uploads the `file` of a form, up to 10 MB |
+| `POST /api/files` | Uploads the `file` of a form, up to 10 MB. With `isPublic=true`, everyone can open it |
 | `GET /api/files` | Lists the files of the user |
 | `GET /api/files/:id` | Shows the name, type and size |
-| `GET /api/files/:id/content` | Opens the file. What could contain a script, such as HTML, is a download |
+| `PATCH /api/files/:id` | Makes it public or private with `isPublic` |
+| `GET /api/files/:id/content` | Opens the file. Public files need no login. What could contain a script, such as HTML, is a download |
 | `DELETE /api/files/:id` | Deletes it |
+
+Files are private until their owner makes them public. Then everyone who has the address can open them, and still only the owner can change or delete them.
 
 Without settings, the files are in the folder `.files`, which is enough during development and for one server. With Docker, they are in a volume. For several servers, or a host that empties its disk with every new version, use a bucket:
 
@@ -202,12 +221,16 @@ S3_SECRET_ACCESS_KEY=...
 
 Files that were in the folder before do not move by themselves. Copy them into the bucket under the same names, for example with [rclone](https://rclone.org/s3/).
 
+* Browsers and proxies can keep a public file for an hour, also after it became private.
+* Every user can make files public. If only some may, check that in the `POST` and `PATCH` routes, such as with `requireAdmin`.
 * A user can have 500 MB, and upload 30 files per minute. The numbers are in `src/modules/files/files.routes.js`.
 * The proxy in front of the server has a limit for uploads too. In nginx, it is 1 MB until you set `client_max_body_size 11m;`.
 * For large files and videos, give out links of the bucket, so that they do not pass through your server: [File uploads](file-uploads.md#keep-the-files).
 * If you delete an account in the database, its files stay in the bucket. Delete them first, with the keys in the table `files`.
 
-To add this to a project from before, create a new one next to it and copy `src/storage.js`, `src/modules/files`, `tests/files.test.js` and `005_files.sql`, with the next free number. Compare `app.js`, `config.js`, `server.js`, `compose.yaml`, `Dockerfile`, `.gitignore`, `.dockerignore` and `tests/helpers.js`.
+To add this to a project from before, create a new one next to it and copy `src/storage.js`, `src/modules/files`, `src/modules/accounts/require-admin.js`, `tests/files.test.js` and `005_files.sql`, with the next free number. Compare `app.js`, `config.js`, `server.js`, `compose.yaml`, `Dockerfile`, `.gitignore`, `.dockerignore` and `tests/helpers.js`.
+
+Use public files for what belongs to one user, such as a profile picture: `<img src="/api/files/<id>/content">`. What belongs to the whole application should not depend on who uploaded it. [Products with several admins](shared-pictures.md) shows how every admin can replace and delete the picture of a product.
 
 ## Before the first users
 

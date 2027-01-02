@@ -50,6 +50,7 @@ function readConfig(env) {
         mailFrom: env.MAIL_FROM || null,
         appUrl: url('APP_URL', ['http:', 'https:'], `http://localhost:${env.PORT || 3000}`).replace(/\/+$/, ''),
         socialLogins: {},
+        adminEmails: (env.ADMIN_EMAILS || '').split(',').map((email) => email.trim().toLowerCase()).filter(Boolean),
         filesFolder: env.FILES_FOLDER || '.files',
         s3: null,
         trustProxy: number('TRUST_PROXY', 0),
