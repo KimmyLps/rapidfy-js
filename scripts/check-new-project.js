@@ -128,6 +128,8 @@ async function checkApp(folder) {
         assert.equal((await call('POST', '/api/auth/forgot-password', { body: { email: account.email } })).status, 202);
         await openLink('reset-password', { password: newPassword });
         account.password = newPassword;
+        assert.ok((await call('GET', '/login.html')).text.includes('Continue with Google'));
+        assert.deepEqual((await call('GET', '/api/auth/social')).json().data, []); // No keys, no buttons.
         await checkRestart(path.join(folder, 'src/app.js'), { call, waitUntil });
         assert.deepEqual(await readNotes(call), ['สวัสดี']);
     });

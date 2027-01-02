@@ -95,6 +95,69 @@ When a session ends, its [WebSockets](websocket.md) are closed with code 4002 an
 
 For another database, pass a `store` with the methods `create`, `get`, `replace`, `delete` and `deleteUser`; the TypeScript type `SessionStore` describes them. `publish` and `subscribe` are optional: without them, other servers close the WebSockets within a minute instead of at once.
 
+## Login with Google and GitHub
+
+A project from `npx rapidfy-js new` has this already, with accounts in PostgreSQL and a login page: [how to turn it on](project-structure.md#login-with-google-and-github). In an application of your own, `oauth()` does the part between your application and the provider, without extra packages:
+
+```javascript
+const google = rapidfyJs.oauth({
+  provider: 'google',                                       // Or 'github'
+  clientId: process.env.GOOGLE_CLIENT_ID,
+  clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+  callbackUrl: 'https://www.example.com/login/google/callback',
+  secret: process.env.JWT_SECRET,
+});
+
+app.get('/login/google', (req, res) => google.start(req, res));
+
+app.get('/login/google/callback', async (req, res) => {
+  const profile = await google.finish(req, res);            // { provider, id, email, emailVerified, name, ... }
+  const user = await findOrCreateUser(profile);
+  const { refreshToken, refreshExpiresIn } = await auth.login({ sub: user.id });
+  res.cookie('refresh', refreshToken, { maxAge: refreshExpiresIn, secure: true, sameSite: 'strict' });
+  res.redirect('/');
+});
+```
+
+Register your application with the [clients of Google](https://console.cloud.google.com/auth/clients) or the [OAuth apps of GitHub](https://github.com/settings/developers). You get the two keys there, and enter the `callbackUrl`. It has to be the same to the letter.
+
+| `finish()` returns | |
+| --- | --- |
+| `provider`, `id` | Who it is. The id never changes, so store it to find the user the next time |
+| `email`, `emailVerified` | The main address, and whether the provider has checked it. Can be `null` |
+| `emailAuthoritative` | Whether the address certainly belongs to this person today, because Google itself hands it out: gmail.com and Google Workspace. Always `false` for GitHub |
+| `name`, `picture` | Can be `null` |
+| `raw` | Everything the provider said, such as `hd`, the domain of a company with Google Workspace |
+| `data` | What you passed to `start(req, res, { data })`, such as the page to return to. The user can read it, but not change it |
+
+If the login was cancelled, took more than 10 minutes or began in another browser, `finish()` throws an `HttpError` with status 400. If the provider fails, the status is 502, and the log has the reason.
+
+**An email that has an account already:** do not log people in because the `email` is the same. A provider checked an address once, and it can have a new owner since. Ask for the password first, and connect the login to the account after that. Only with `emailAuthoritative`, and if your application has confirmed the address too, the login can be connected at once.
+
+`start()` keeps a signed cookie in the browser, which `finish()` needs. So a link from someone else cannot log anyone in, and a stolen code is worth nothing in another browser. Both use PKCE. Open your application at the address of `callbackUrl`: a login that starts at `127.0.0.1` and returns to `localhost` has no cookie.
+
+| Option | |
+| --- | --- |
+| `secret` | Signs the cookie, at least 32 bytes. A list works as for `auth()` |
+| `params` | More for the page of the provider, e.g. `{ prompt: 'select_account' }` to ask for the account every time |
+| `provider` | Also an object, for any other service with OAuth 2.0 and a client secret |
+
+```javascript
+const gitlab = {
+  name: 'gitlab',
+  label: 'GitLab',                                          // For messages
+  authorizeUrl: 'https://gitlab.com/oauth/authorize',
+  tokenUrl: 'https://gitlab.com/oauth/token',
+  scope: 'read_user',
+  async getProfile({ get, tokens }) {                       // get() sends the access token along
+    const user = await get('https://gitlab.com/api/v4/user');
+    return { id: user.id, name: user.name, email: user.email, emailVerified: Boolean(user.confirmed_at) };
+  },
+};
+```
+
+If the page that people return to sends `code`, `state` and `error` to your API itself, pass them as the third argument: `finish(req, res, req.valid.body)`. The `state` begins with the name of the provider.
+
 ---
 
 [All guides](README.md)

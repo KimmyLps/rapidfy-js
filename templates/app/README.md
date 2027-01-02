@@ -1,6 +1,6 @@
 # {{name}}
 
-An API built with [RapidfyJS](https://github.com/KimmyLps/rapidfy-js), with login, emails, PostgreSQL and tests.
+An API built with [RapidfyJS](https://github.com/KimmyLps/rapidfy-js), with login (also with Google and GitHub), emails, PostgreSQL and tests.
 
 ```bash
 npm install
@@ -30,6 +30,7 @@ src/
   health.js        /health/live and /health/ready
   modules/
     accounts/      Register, log in, log out, confirm the email address, reset the password
+    social-login/  Log in with Google and GitHub
     notes/         An example with an owner for each entry
 migrations/        Changes to the tables, in order
 public/            Files for the browser
@@ -63,6 +64,14 @@ router.use(auth.requireLogin, requireVerifiedEmail);
 ```
 
 The texts are in `src/modules/accounts/accounts.emails.js`. To use pages of your own, change the addresses there.
+
+## Login with Google and GitHub
+
+Put their keys into `.env`, and the buttons appear at `/login.html`. `.env.example` says where to get the keys, and which address to enter there.
+
+If the email has an account already, people log in as before and then connect the new login, on the same page. Only an address of gmail.com or Google Workspace that was confirmed here is connected at once. [Why, and all the routes](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md#login-with-google-and-github)
+
+`public/login.js` keeps the tokens in the tab, where every script of the page can read them. Before you load scripts of others, [keep the refresh token in a cookie](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/login.md#refresh-tokens-and-logout).
 
 ## Go to production
 

@@ -7,6 +7,7 @@ const { healthRoutes } = require('./health');
 const { createJobs } = require('./jobs');
 const { accountRoutes } = require('./modules/accounts/accounts.routes');
 const { noteRoutes } = require('./modules/notes/notes.routes');
+const { socialLoginRoutes } = require('./modules/social-login/social-login.routes');
 const { createLimiter } = require('./rate-limit');
 
 const isHealthCheck = (req) => req.pathname.startsWith('/health/');
@@ -32,6 +33,7 @@ function createApp({ config, mailer, redis = null }) {
     // One line for each module. Its routes appear in the documentation by themselves.
     app.use(healthRoutes({ redis }));
     app.use('/api', accountRoutes({ auth, limit, jobs, mailer, config }));
+    app.use('/api', socialLoginRoutes({ auth, limit, jobs, mailer, config }));
     app.use('/api', noteRoutes({ auth }));
 
     if (config.docs) app.docs({ info: { title: '{{name}}', version: '1.0.0' } });

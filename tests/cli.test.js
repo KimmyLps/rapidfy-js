@@ -87,9 +87,9 @@ describe('add', () => {
         expect([status, stdout]).toEqual([0, expect.stringContaining('src/modules/order-items/order-items.routes.js')]);
         expect(add('shop', 'categories').status).toBe(0);
 
-        const table = read('shop', 'migrations/003_order_items.sql');
+        const table = read('shop', 'migrations/004_order_items.sql');
         expect(table).toContain('    title text NOT NULL,\n    due_date date,\n    "order" integer NOT NULL,\n');
-        expect(read('shop', 'migrations/004_categories.sql')).toContain('    name text NOT NULL,\n');
+        expect(read('shop', 'migrations/005_categories.sql')).toContain('    name text NOT NULL,\n');
         const check = `
             const { createApp } = require('./src/app');
             const { readConfig } = require('./src/config');

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Log in · {{name}}</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="login.js" defer></script>
+</head>
+<body>
+    <header>
+        <h1>Log in</h1>
+    </header>
+    <main>
+        <p id="status" role="status"></p>
+
+        <section id="visitor" hidden>
+            <!-- Shown if the server has the keys for them. -->
+            <a class="provider" data-provider="google" href="api/auth/social/google/start" hidden><img src="google.svg" alt="">Continue with Google</a>
+            <a class="provider" data-provider="github" href="api/auth/social/github/start" hidden><img src="github.svg" alt="">Continue with GitHub</a>
+            <p class="or" hidden>or</p>
+            <form>
+                <label>Email address
+                    <input type="email" name="email" autocomplete="username" maxlength="255" required>
+                </label>
+                <label>Password
+                    <input type="password" name="password" autocomplete="current-password" maxlength="200" required>
+                </label>
+                <button>Log in</button>
+                <p><a href="reset-password.html">Forgot your password?</a></p>
+            </form>
+        </section>
+
+        <section id="account" hidden>
+            <p>You are logged in as <strong id="email"></strong>.</p>
+            <ul id="logins"></ul>
+            <button id="logout">Log out</button>
+        </section>
+    </main>
+</body>
+</html>

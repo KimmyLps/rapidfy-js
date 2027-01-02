@@ -48,6 +48,7 @@ function readConfig(env) {
         smtpUrl: url('SMTP_URL', ['smtp:', 'smtps:'], null),
         mailFrom: env.MAIL_FROM || null,
         appUrl: url('APP_URL', ['http:', 'https:'], `http://localhost:${env.PORT || 3000}`).replace(/\/+$/, ''),
+        socialLogins: {},
         trustProxy: number('TRUST_PROXY', 0),
         corsOrigins: (env.CORS_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean),
         docs: choice('DOCS', String(!isProduction), ['true', 'false']) === 'true',
@@ -55,9 +56,15 @@ function readConfig(env) {
         loginRateLimit: number('LOGIN_RATE_LIMIT', 10, 1),
     };
     if (config.jwtSecret && Buffer.byteLength(config.jwtSecret) < 32) problems.push('JWT_SECRET is too short. It needs at least 32 bytes.');
-    if (config.smtpUrl) {
-        required('MAIL_FROM', 'It is the sender of the emails, such as no-reply@example.com.');
-        if (isProduction) required('APP_URL', 'The links in emails start with it, such as https://www.example.com.');
+    if (config.smtpUrl) required('MAIL_FROM', 'It is the sender of the emails, such as no-reply@example.com.');
+    for (const provider of ['google', 'github']) {
+        const [id, secret] = [`${provider.toUpperCase()}_CLIENT_ID`, `${provider.toUpperCase()}_CLIENT_SECRET`];
+        if (!env[id] && !env[secret]) continue;
+        const hint = 'The provider shows both when you register your application there.';
+        config.socialLogins[provider] = { clientId: required(id, hint), clientSecret: required(secret, hint) };
+    }
+    if (isProduction && (config.smtpUrl || Object.keys(config.socialLogins).length > 0)) {
+        required('APP_URL', 'The links in emails start with it, and logins with Google and GitHub return to it, such as https://www.example.com.');
     }
 
     if (problems.length > 0) throw new ConfigError(`The server cannot start:\n- ${problems.join('\n- ')}`);

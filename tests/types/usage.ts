@@ -75,6 +75,13 @@ app.ws('/chat/:room', (socket, req) => {
     req.params.missing;
     socket.join(room).onMessage((text) => socket.broadcast(room, { text })).onClose((code, reason) => reason.repeat(code));
 });
+const google = rapidfyJs.oauth({ provider: 'google', clientId: 'a', clientSecret: 'b', callbackUrl: 'https://a.com/callback', secret: 'a', params: { prompt: 'select_account' } });
+app.get('/login/google', (req, res) => google.start(req, res, { data: { to: '/' } }));
+app.get('/callback', async (req, res) => { const { id, email, data } = await google.finish<{ to: string }>(req, res); res.json({ id: id.trim(), email: email?.trim() }).redirect(data.to); });
+app.post('/callback/:name', { schema: { body: { code: 'string', state: 'required|string' } } }, async (req, res) => { res.json((await google.finish(req, res, req.valid.body)).emailAuthoritative); });
+rapidfyJs.oauth({ provider: { name: 'line', authorizeUrl: 'https://a.com', tokenUrl: 'https://a.com', getProfile: async ({ get }) => ({ id: (await get('https://a.com/me')).userId }) }, clientId: 'a', clientSecret: 'b', callbackUrl: 'https://a.com', secret: 'a' });
+// @ts-expect-error Unknown provider.
+rapidfyJs.oauth({ provider: 'gogle', clientId: 'a', clientSecret: 'b', callbackUrl: 'https://a.com', secret: 'a' });
 app.ws('/a/:id', { json: true, maxPayload: '64kb', origin: ['https://a.com'] }, auth.requireLogin, (socket, req) => { auth.closeOnExpiry(socket); socket.join(7).send(req.params.id); });
 app.ws('/b', auth.requireLogin, auth.requireRole('admin'), (socket) => socket.close(4000, 'bye'));
 app.ws('/c', { heartbeat: 0 }, (socket) => { socket.send(Buffer.from('a')); });

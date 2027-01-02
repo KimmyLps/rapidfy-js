@@ -36,7 +36,11 @@ async function main() {
     const database = url ? { url, stop() {} } : await startDatabase(isTest ? undefined : '.data');
 
     const env = { ...process.env, DATABASE_URL: database.url };
-    if (usesPGlite) env.DATABASE_PREPARE = 'false'; // Its connections share one session, and so the names of statements.
+    if (usesPGlite) {
+        // All its connections share one session, and queries of two at the same time can get mixed up.
+        Object.assign(env, { DATABASE_POOL_SIZE: '1', DATABASE_PREPARE: 'false' });
+        if (isTest) args.unshift('--test-concurrency=1'); // One file after the other.
+    }
     const child = spawn(process.execPath, args, { stdio: 'inherit', env });
     // The database stops last. Ctrl+C reaches the child by itself.
     process.on('SIGINT', () => {});
