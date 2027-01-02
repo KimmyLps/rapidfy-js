@@ -87,3 +87,27 @@ test('a new key takes the place of an old one, which goes on working for some ho
     const last = (await replace(next.id, { hours: 0 })).body.data;
     assert.deepEqual(await Promise.all([next, last].map(async ({ key }) => (await app.call('GET', '/api/notes', { key })).status)), [401, 200]);
 });
+
+test('many requests at the same time do not get more keys than the limit', async () => {
+    const { token } = await app.register();
+    const create = () => app.call('POST', '/api/api-keys', { token, body: { name: 'Key', scopes: ['notes:read'] } });
+    const answers = await Promise.all(Array.from({ length: 30 }, create));
+    assert.equal(answers.filter(({ status }) => status === 201).length, 20);
+    assert.equal(answers.filter(({ status }) => status === 409).length, 10);
+});
+
+test('keys and webhooks from before the address was confirmed end when its owner chooses a password', async () => {
+    const start = async (account) => {
+        const { key } = await createKey(account.token);
+        const body = { url: 'https://example.com/hook', events: ['note.created'] };
+        assert.equal((await app.call('POST', '/api/webhooks', { token: account.token, body })).status, 201);
+        await app.call('POST', '/api/auth/forgot-password', { body: { email: account.email } });
+        const { token } = await app.mail(account.email, '/reset-password.html');
+        assert.equal((await app.call('POST', '/api/auth/reset-password', { body: { token, password: 'another horse' } })).status, 204);
+        const login = await app.call('POST', '/api/auth/login', { body: { email: account.email, password: 'another horse' } });
+        const webhooks = await app.call('GET', '/api/webhooks', { token: login.body.data.token });
+        return [(await app.call('GET', '/api/notes', { key })).status, webhooks.body.data.length];
+    };
+    assert.deepEqual(await start(await app.register()), [401, 0]);
+    assert.deepEqual(await start(await app.registerConfirmed()), [200, 1]); // Those of a confirmed account stay.
+});

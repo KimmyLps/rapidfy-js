@@ -56,7 +56,8 @@ function createAccess({ auth, config }) {
      */
     const organization = (name) => custom(name, async (req) => {
         const { error, validated } = req.validate('params', { organizationId: 'required|uuid' });
-        const id = error ? undefined : validated.organizationId;
+        // As the database writes it, because files, keys and the audit log are found by this text.
+        const id = error ? undefined : validated.organizationId.toLowerCase();
         const isKey = req.actor.type === 'api_key';
         const found = id && (isKey
             ? req.apiKey.owner.type === 'organization' && req.apiKey.owner.id === id && await organizations.find(id)

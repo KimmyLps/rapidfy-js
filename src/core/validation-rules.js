@@ -140,10 +140,11 @@ const builtInRules = {
         const [isAtLeast, isAtMost] = [sizeCheck(low, atLeast), sizeCheck(high, atMost)];
         return (value) => isAtLeast(value) && isAtMost(value);
     },
-    file: plain((value) => (Array.isArray(value) ? value.every(isFile) : isFile(value))),
+    // Only what came as an upload.
+    file: plain((value, run) => run.isUpload && (Array.isArray(value) ? value.every(isFile) : isFile(value))),
     mimes: (param) => {
         const isAccepted = mimeCheck(param);
-        return (value) => (Array.isArray(value) ? value.every(isAccepted) : isAccepted(value));
+        return (value, run) => run.isUpload && (Array.isArray(value) ? value.every(isAccepted) : isAccepted(value));
     },
 };
 

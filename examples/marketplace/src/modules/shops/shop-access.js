@@ -14,7 +14,7 @@ const shops = require('./shops.store');
  */
 const createShopAccess = ({ access, config }) => (name) => access.custom(name, async (req) => {
     const { error, validated } = req.validate('params', { shopId: 'required|uuid' });
-    const id = error ? undefined : validated.shopId;
+    const id = error ? undefined : validated.shopId.toLowerCase();
     req.shop = id && await shops.find(id);
     // The same answer, whether it exists or not.
     if (!req.shop) throw new HttpError(404, 'Shop not found');

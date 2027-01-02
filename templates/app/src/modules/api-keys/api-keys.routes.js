@@ -2,6 +2,7 @@
 
 const rapidfyJs = require('rapidfy-js');
 const { limitsOf } = require('../../limits');
+const { lockOwner } = require('../../owner');
 const { SCOPES, covers } = require('../../permissions');
 const audit = require('../audit-log/audit-log.store');
 const store = require('./api-keys.store');
@@ -37,12 +38,13 @@ function apiKeyRoutes({ prefix = '/api-keys', guards, access }) {
         const { name, scopes, expiresInDays } = req.valid.body;
         checkScopes(req, scopes);
         const { apiKeys: max } = await limitsOf(req.owner);
-        if (await store.count(req.owner) >= max) throw new rapidfyJs.HttpError(409, `There can be ${max} keys. Delete one first.`);
         const { key, hash, start } = access.keys.create();
         const expiresAt = expiresInDays && new Date(Date.now() + expiresInDays * DAY);
-        const data = await audit.record(req, 'api_key.created', (tx) => store.create(req.owner, {
-            name, keyHash: hash, start, scopes: [...new Set(scopes)], expiresAt, createdBy: req.user.sub,
-        }, tx), ({ id }) => ({ targetId: id, details: { name, start, scopes } }));
+        const data = await audit.record(req, 'api_key.created', async (tx) => {
+            await lockOwner(tx, req.owner);
+            if (await store.count(req.owner, tx) >= max) throw new rapidfyJs.HttpError(409, `There can be ${max} keys. Delete one first.`);
+            return store.create(req.owner, { name, keyHash: hash, start, scopes: [...new Set(scopes)], expiresAt, createdBy: req.user.sub }, tx);
+        }, ({ id }) => ({ targetId: id, details: { name, start, scopes } }));
         res.set('Cache-Control', 'no-store').status(201).json({ data: { ...data, key } });
     });
 

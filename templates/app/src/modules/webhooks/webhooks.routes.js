@@ -2,6 +2,7 @@
 
 const rapidfyJs = require('rapidfy-js');
 const { limitsOf } = require('../../limits');
+const { lockOwner } = require('../../owner');
 const audit = require('../audit-log/audit-log.store');
 const { EVENTS } = require('./webhooks.sender');
 const store = require('./webhooks.store');
@@ -37,9 +38,12 @@ function webhookRoutes({ prefix = '/webhooks', guards, limit, webhooks }) {
         const { url, events } = req.valid.body;
         checkUrl(url);
         const { webhooks: max } = await limitsOf(req.owner);
-        if (await store.count(req.owner) >= max) throw new rapidfyJs.HttpError(409, `There can be ${max} webhooks. Delete one first.`);
         const webhook = await audit.record(req, 'webhook.created',
-            (tx) => store.create(req.owner, { url, events: [...new Set(events)], createdBy: req.user.sub }, tx),
+            async (tx) => {
+                await lockOwner(tx, req.owner);
+                if (await store.count(req.owner, tx) >= max) throw new rapidfyJs.HttpError(409, `There can be ${max} webhooks. Delete one first.`);
+                return store.create(req.owner, { url, events: [...new Set(events)], createdBy: req.user.sub }, tx);
+            },
             ({ id }) => ({ targetId: id, details: { url, events } }));
         res.set('Cache-Control', 'no-store').status(201).json({ data: { ...show(webhook), secret: webhooks.secretOf(webhook) } });
     });

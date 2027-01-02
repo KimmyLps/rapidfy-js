@@ -15,7 +15,7 @@ const deliveries = table('webhook_deliveries', {
 
 const list = (owner) => webhooks.find({ where: ownerColumns(owner), orderBy: { createdAt: 'desc' } });
 
-const count = (owner) => webhooks.count(ownerColumns(owner));
+const count = (owner, tx) => tx.table(webhooks).count(ownerColumns(owner));
 
 const find = (owner, id) => webhooks.first({ ...ownerColumns(owner), id });
 

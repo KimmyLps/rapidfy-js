@@ -23,4 +23,10 @@ function ownerColumns({ type, id } = {}) {
     return { ownerType: type, ownerId: String(id) };
 }
 
-module.exports = { OWNER_TYPES, APP, ownerColumns };
+/** Until the transaction ends, others with the same owner wait here. So two requests cannot both take the last place of a limit. */
+async function lockOwner(tx, owner) {
+    const { ownerType, ownerId } = ownerColumns(owner);
+    await tx.sql`SELECT pg_advisory_xact_lock(hashtext(${`${ownerType}:${ownerId}`}))`;
+}
+
+module.exports = { OWNER_TYPES, APP, ownerColumns, lockOwner };
