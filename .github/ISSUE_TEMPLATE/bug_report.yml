@@ -26,7 +26,7 @@ body:
     attributes:
       label: RapidfyJS version
       description: The output of `npm ls rapidfy-js`
-      placeholder: 2.6.1
+      placeholder: 2.6.2
     validations:
       required: true
   - type: input
