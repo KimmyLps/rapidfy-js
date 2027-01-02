@@ -92,7 +92,7 @@ test('visitors only see what is listed in open shops', async () => {
     const product = await market.addProduct(shop, { name });
     const search = async (text) => (await market.send('GET', `/api/products?search=${encodeURIComponent(text)}`)).map(({ id }) => id);
     assert.deepEqual(await search(name.toUpperCase()), [product.id]);
-    assert.deepEqual(await search(name.replace('%', '_')), []); // % and _ are only letters here.
+    assert.deepEqual(await search(name.replaceAll('%', '_')), []); // % and _ are only letters here.
 
     const visible = async () => [await status('GET', `/api/products/${product.id}`), (await search(name)).length, await status('GET', `/api/shops/${shop.id}`)];
     await market.send('PATCH', `${shop.path}/products/${product.id}`, { token, body: { isListed: false } });
