@@ -24,7 +24,8 @@ Build the departure board of a railway station, from one file to an application 
 * [Middleware](middleware.md): what is included, and rate limits across servers
 * [Validation](validation.md): rules, your own messages, and TypeScript types
 * [Requests and responses](requests-and-responses.md): cookies, files and live updates
-* [File uploads](file-uploads.md)
+* [File uploads](file-uploads.md): forms with files, and keeping them on a disk, Amazon S3 or Cloudflare R2
+* [Products with several admins](shared-pictures.md): pictures that everyone sees, and every admin can change
 * [Errors](errors.md)
 * [Databases](databases.md): PostgreSQL, MySQL, MariaDB and MongoDB
 

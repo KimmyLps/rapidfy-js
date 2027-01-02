@@ -854,6 +854,55 @@ declare namespace rapidfyJs {
     export function redisSessions(client: { eval(...args: any[]): any; publish(...args: any[]): any; duplicate(...args: any[]): any }, options?: { prefix?: string; timeout?: number }): SessionStore;
     export function auth<User = any>(options: AuthOptions<User>): Auth;
 
+    // ------------------------------------------------------------ Files
+
+    /** What a browser should do with a file. */
+    export interface FileView {
+        /** By default from the ending of the key. */
+        type?: string;
+        /** The name for the download. */
+        filename?: string;
+        /** Show images, PDF, audio, video and plain text in the browser. Everything else, such as HTML, stays a download. */
+        inline?: boolean;
+    }
+    export interface FileStorage {
+        /** Takes a file of formData(), or bytes. Replaces a file with the same key. */
+        save(file: UploadedFile | Uint8Array, options?: {
+            /** By default a random name with the ending of the file. Can contain folders, such as 'reports/2027.pdf'. */
+            key?: string;
+            type?: string;
+            filename?: string;
+        }): Promise<{ key: string; size: number; type: string }>;
+        /** Answers a request with the file, or the part of it that the client asks for. Throws an HttpError with status 404 if it is not there. */
+        send(res: Response, key: string, options?: FileView): Promise<void>;
+        read(key: string): Promise<import('stream').Readable>;
+        /** Does nothing if the file is not there. */
+        remove(key: string): Promise<void>;
+        /** An address that opens the file without a login, for a while: '5m' by default, '7d' at most. Always null for diskFiles(). */
+        link(key: string, options?: FileView & { expiresIn?: number | string }): Promise<string | null>;
+    }
+    /** Files in a folder of this computer. */
+    export function diskFiles(folder: string): FileStorage;
+    export interface S3Credentials {
+        accessKeyId: string;
+        secretAccessKey: string;
+        sessionToken?: string;
+    }
+    /** Files in a bucket of Amazon S3, Cloudflare R2 or another service with the same API. */
+    export function s3Files(options: {
+        bucket: string;
+        /** A function is called for every request, for keys that change. */
+        credentials: S3Credentials | (() => Awaitable<S3Credentials>);
+        /** Needed for Amazon S3. */
+        region?: string;
+        /** The address of another service, such as 'https://<account id>.r2.cloudflarestorage.com'. */
+        endpoint?: string;
+        /** Whether the bucket is in the path of the address, and not in the host name. Default: with an endpoint. */
+        pathStyle?: boolean;
+        /** Milliseconds without progress until a request is tried again; 30 seconds by default. */
+        timeout?: number;
+    }): FileStorage;
+
     /** Who logged in, from finish(). */
     export interface OAuthProfile<Data = any> {
         provider: string;

@@ -24,6 +24,9 @@ async function main() {
     if (config.isProduction && !config.smtpUrl) {
         app.log.warn('SMTP_URL is not set: nobody can confirm an email address or reset a password');
     }
+    if (config.isProduction && !config.s3) {
+        app.log.warn('S3_BUCKET is not set: uploaded files are only on this server, and other servers do not have them');
+    }
     app.listen(config.port, () => {
         app.log.info(`Open http://localhost:${config.port}${config.docs ? ' or the API documentation at /docs' : ''}`);
     });

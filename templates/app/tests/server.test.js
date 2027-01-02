@@ -23,6 +23,15 @@ test('checks the settings for emails, and never shows the password of the mail s
     assert.throws(() => readConfig({ ...env, SMTP_URL: 'me:secret@smtp.example.com' }), (err) => /SMTP_URL/.test(err.message) && !/secret/.test(err.message));
 });
 
+test('checks the settings of the bucket, and uses a folder without them', () => {
+    const env = { DATABASE_URL: 'postgres://localhost/app', JWT_SECRET: 'x'.repeat(32), TWO_FACTOR_SECRET: 'y'.repeat(32) };
+    const s3 = { S3_BUCKET: 'files', S3_ACCESS_KEY_ID: 'id', S3_SECRET_ACCESS_KEY: 'secret' };
+    assert.equal(readConfig(env).s3, null);
+    assert.equal(readConfig({ ...env, ...s3, S3_ENDPOINT: 'https://1.r2.cloudflarestorage.com' }).s3.bucket, 'files');
+    assert.throws(() => readConfig({ ...env, ...s3 }), /S3_REGION/);
+    assert.throws(() => readConfig({ ...env, S3_REGION: 'eu-central-1' }), /S3_BUCKET[^]*S3_ACCESS_KEY_ID[^]*S3_SECRET_ACCESS_KEY/);
+});
+
 test('hides the documentation in production', () => {
     const env = { DATABASE_URL: 'postgres://localhost/app', JWT_SECRET: 'x'.repeat(32), TWO_FACTOR_SECRET: 'y'.repeat(32) };
     assert.equal(readConfig(env).docs, true);

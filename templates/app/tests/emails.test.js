@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { after, before, test } = require('node:test');
 const { sql } = require('rapidfy-js');
 const { createMailer } = require('../src/mailer');
+const { requireAdmin } = require('../src/modules/accounts/require-admin');
 const { requireVerifiedEmail } = require('../src/modules/accounts/require-verified-email');
 const { startApp } = require('./helpers');
 
@@ -20,12 +21,16 @@ test('the link in the first email confirms the address', async () => {
     assert.equal(user.emailVerifiedAt, null);
     const req = { user: { sub: user.id } };
     await assert.rejects(requireVerifiedEmail(req, {}, () => {}), { status: 403 });
+    const admin = requireAdmin({ adminEmails: [email] });
+    await assert.rejects(admin(req, {}, () => {}), { status: 403 }); // Anyone can register with the address of an admin.
 
     const link = await app.mail(email, '/verify-email.html');
     assert.equal(await post('verify-email', { token: link.token }), 204);
     const { body } = await app.call('GET', '/api/auth/me', { token });
     assert.ok(body.data.emailVerifiedAt);
     assert.equal(await requireVerifiedEmail(req, {}, () => 'next'), 'next');
+    assert.equal(await admin(req, {}, () => 'next'), 'next');
+    await assert.rejects(requireAdmin({ adminEmails: [] })(req, {}, () => {}), { status: 403 });
 
     // Opened again, it changes nothing.
     assert.equal(await post('verify-email', { token: link.token }), 204);

@@ -50,6 +50,9 @@ function readConfig(env) {
         mailFrom: env.MAIL_FROM || null,
         appUrl: url('APP_URL', ['http:', 'https:'], `http://localhost:${env.PORT || 3000}`).replace(/\/+$/, ''),
         socialLogins: {},
+        adminEmails: (env.ADMIN_EMAILS || '').split(',').map((email) => email.trim().toLowerCase()).filter(Boolean),
+        filesFolder: env.FILES_FOLDER || '.files',
+        s3: null,
         trustProxy: number('TRUST_PROXY', 0),
         corsOrigins: (env.CORS_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean),
         docs: choice('DOCS', String(!isProduction), ['true', 'false']) === 'true',
@@ -65,6 +68,17 @@ function readConfig(env) {
         if (!env[id] && !env[secret]) continue;
         const hint = 'The provider shows both when you register your application there.';
         config.socialLogins[provider] = { clientId: required(id, hint), clientSecret: required(secret, hint) };
+    }
+    const s3Settings = ['S3_BUCKET', 'S3_ENDPOINT', 'S3_REGION', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'];
+    if (s3Settings.some((name) => env[name])) {
+        const hint = 'The service shows it when you create a key for the bucket. Without all S3_ settings, files are in a folder.';
+        if (!env.S3_ENDPOINT) required('S3_REGION', 'Amazon S3 needs the region of the bucket, such as eu-central-1. Other services need S3_ENDPOINT.');
+        config.s3 = {
+            bucket: required('S3_BUCKET', 'It is the name of the bucket for uploaded files.'),
+            endpoint: url('S3_ENDPOINT', ['http:', 'https:'], undefined),
+            region: env.S3_REGION || undefined,
+            credentials: { accessKeyId: required('S3_ACCESS_KEY_ID', hint), secretAccessKey: required('S3_SECRET_ACCESS_KEY', hint) },
+        };
     }
     if (isProduction && (config.smtpUrl || Object.keys(config.socialLogins).length > 0)) {
         required('APP_URL', 'The links in emails start with it, and logins with Google and GitHub return to it, such as https://www.example.com.');

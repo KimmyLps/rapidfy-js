@@ -6,11 +6,13 @@ const { createAuth, createTwoFactor } = require('./auth');
 const { healthRoutes } = require('./health');
 const { createJobs } = require('./jobs');
 const { accountRoutes } = require('./modules/accounts/accounts.routes');
+const { fileRoutes } = require('./modules/files/files.routes');
 const { noteRoutes } = require('./modules/notes/notes.routes');
 const { socialLoginRoutes } = require('./modules/social-login/social-login.routes');
 const { createLogIn } = require('./modules/two-factor/log-in');
 const { twoFactorRoutes } = require('./modules/two-factor/two-factor.routes');
 const { createLimiter } = require('./rate-limit');
+const { createStorage } = require('./storage');
 
 const isHealthCheck = (req) => req.pathname.startsWith('/health/');
 
@@ -21,6 +23,7 @@ function createApp({ config, mailer, redis = null }) {
     const twoFactor = createTwoFactor(config);
     const logIn = createLogIn({ auth, twoFactor });
     const limit = createLimiter(redis);
+    const storage = createStorage(config);
     const jobs = createJobs(redis);
     app.register(jobs); // Runs them while the application runs.
 
@@ -39,6 +42,7 @@ function createApp({ config, mailer, redis = null }) {
     app.use('/api', accountRoutes({ auth, logIn, limit, jobs, mailer, config }));
     app.use('/api', socialLoginRoutes({ auth, logIn, limit, jobs, mailer, config }));
     app.use('/api', twoFactorRoutes({ auth, twoFactor, limit, jobs, mailer, config }));
+    app.use('/api', fileRoutes({ auth, limit, storage }));
     app.use('/api', noteRoutes({ auth }));
 
     if (config.docs) app.docs({ info: { title: '{{name}}', version: '1.0.0' } });

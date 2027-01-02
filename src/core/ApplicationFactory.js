@@ -55,6 +55,10 @@ module.exports = Object.assign(createApplication, {
     memoryJobs: require('../jobs/memory-store'),
     redisJobs: require('../jobs/redis-store'),
 
+    // Files
+    diskFiles: require('../storage/disk'),
+    s3Files: require('../storage/s3'),
+
     // Login
     auth: require('../auth'),
     memorySessions: () => new MemorySessions(),
