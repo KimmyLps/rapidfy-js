@@ -82,6 +82,15 @@ app.post('/callback/:name', { schema: { body: { code: 'string', state: 'required
 rapidfyJs.oauth({ provider: { name: 'line', authorizeUrl: 'https://a.com', tokenUrl: 'https://a.com', getProfile: async ({ get }) => ({ id: (await get('https://a.com/me')).userId }) }, clientId: 'a', clientSecret: 'b', callbackUrl: 'https://a.com', secret: 'a' });
 // @ts-expect-error Unknown provider.
 rapidfyJs.oauth({ provider: 'gogle', clientId: 'a', clientSecret: 'b', callbackUrl: 'https://a.com', secret: 'a' });
+const secondStep = rapidfyJs.twoFactor({ issuer: 'My App', secret: ['a', 'b'], challengeExpiresIn: '5m' });
+app.post('/login/code', { schema: { body: { challenge: 'required|string', code: 'required|string' } } }, (req, res) => {
+    const { userId } = secondStep.readChallenge<{ userId: string }>(req.valid.body.challenge);
+    const { encryptedKey, qrCode } = secondStep.create(userId);
+    const step: number | null = secondStep.verify(req.valid.body.code, encryptedKey);
+    res.json({ step, qrCode: qrCode.length, hash: secondStep.hashRecoveryCode(secondStep.createRecoveryCodes(8).codes[0]!) });
+});
+// @ts-expect-error the issuer is missing
+rapidfyJs.twoFactor({ secret: 'a' });
 app.ws('/a/:id', { json: true, maxPayload: '64kb', origin: ['https://a.com'] }, auth.requireLogin, (socket, req) => { auth.closeOnExpiry(socket); socket.join(7).send(req.params.id); });
 app.ws('/b', auth.requireLogin, auth.requireRole('admin'), (socket) => socket.close(4000, 'bye'));
 app.ws('/c', { heartbeat: 0 }, (socket) => { socket.send(Buffer.from('a')); });

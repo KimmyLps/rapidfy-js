@@ -12,11 +12,11 @@ test('reports that it is ready', async (t) => {
 });
 
 test('names every wrong setting at once', () => {
-    assert.throws(() => readConfig({ PORT: 'abc', JWT_SECRET: 'short' }), (err) => ['PORT', 'JWT_SECRET', 'DATABASE_URL'].every((name) => err.message.includes(name)));
+    assert.throws(() => readConfig({ PORT: 'abc', JWT_SECRET: 'short' }), (err) => ['PORT', 'JWT_SECRET', 'TWO_FACTOR_SECRET', 'DATABASE_URL'].every((name) => err.message.includes(name)));
 });
 
 test('checks the settings for emails, and never shows the password of the mail server', () => {
-    const env = { DATABASE_URL: 'postgres://localhost/app', JWT_SECRET: 'x'.repeat(32), NODE_ENV: 'production' };
+    const env = { DATABASE_URL: 'postgres://localhost/app', JWT_SECRET: 'x'.repeat(32), TWO_FACTOR_SECRET: 'y'.repeat(32), NODE_ENV: 'production' };
     const smtp = { SMTP_URL: 'smtps://me:secret@smtp.example.com', MAIL_FROM: 'no-reply@example.com' };
     assert.equal(readConfig({ ...env, ...smtp, APP_URL: 'https://example.com/' }).appUrl, 'https://example.com');
     assert.throws(() => readConfig({ ...env, SMTP_URL: smtp.SMTP_URL }), /MAIL_FROM[^]*APP_URL/);
@@ -24,7 +24,7 @@ test('checks the settings for emails, and never shows the password of the mail s
 });
 
 test('hides the documentation in production', () => {
-    const env = { DATABASE_URL: 'postgres://localhost/app', JWT_SECRET: 'x'.repeat(32) };
+    const env = { DATABASE_URL: 'postgres://localhost/app', JWT_SECRET: 'x'.repeat(32), TWO_FACTOR_SECRET: 'y'.repeat(32) };
     assert.equal(readConfig(env).docs, true);
     assert.equal(readConfig({ ...env, NODE_ENV: 'production' }).docs, false);
 });

@@ -14,4 +14,7 @@ function createAuth(config, redis) {
     });
 }
 
-module.exports = { createAuth };
+/** Codes from an app such as Google Authenticator, which shows them next to this issuer. */
+const createTwoFactor = (config) => rapidfyJs.twoFactor({ issuer: '{{name}}', secret: config.twoFactorSecret });
+
+module.exports = { createAuth, createTwoFactor };

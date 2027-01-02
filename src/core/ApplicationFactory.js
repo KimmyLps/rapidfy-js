@@ -60,6 +60,7 @@ module.exports = Object.assign(createApplication, {
     memorySessions: () => new MemorySessions(),
     redisSessions: require('../auth/redis-sessions'),
     oauth: require('../auth/oauth'),
+    twoFactor: require('../auth/two-factor'),
     hashPassword,
     verifyPassword,
 

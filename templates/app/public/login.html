@@ -6,6 +6,7 @@
     <title>Log in · {{name}}</title>
     <link rel="stylesheet" href="style.css">
     <script src="login.js" defer></script>
+    <script src="two-factor.js" defer></script>
 </head>
 <body>
     <header>
@@ -19,7 +20,7 @@
             <a class="provider" data-provider="google" href="api/auth/social/google/start" hidden><img src="google.svg" alt="">Continue with Google</a>
             <a class="provider" data-provider="github" href="api/auth/social/github/start" hidden><img src="github.svg" alt="">Continue with GitHub</a>
             <p class="or" hidden>or</p>
-            <form>
+            <form id="password-form">
                 <label>Email address
                     <input type="email" name="email" autocomplete="username" maxlength="255" required>
                 </label>
@@ -31,9 +32,55 @@
             </form>
         </section>
 
+        <!-- After the password, Google or GitHub, if the account needs a code. -->
+        <section id="challenge" hidden>
+            <form id="code-form">
+                <label>Code from your authenticator app, or a recovery code
+                    <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="50" required>
+                </label>
+                <div class="actions">
+                    <button>Log in</button>
+                    <button type="button" id="start-again" class="quiet">Start again</button>
+                </div>
+            </form>
+        </section>
+
         <section id="account" hidden>
             <p>You are logged in as <strong id="email"></strong>.</p>
             <ul id="logins"></ul>
+
+            <h2>Two-step login</h2>
+            <div id="recovery" hidden>
+                <p>Save these recovery codes now. They are not shown again. Each one logs you in once if you lose your phone.</p>
+                <pre id="recovery-codes"></pre>
+                <button id="recovery-saved">I have saved them</button>
+            </div>
+            <form id="two-factor-off" hidden>
+                <p>An app such as Google Authenticator shows a new code every 30 seconds. With it, a stolen password is not enough to log in.</p>
+                <label id="setup-password">Your password
+                    <input type="password" name="password" autocomplete="current-password" maxlength="200" required>
+                </label>
+                <button>Set up</button>
+            </form>
+            <form id="two-factor-setup" hidden>
+                <p>Scan this with the app, or <a id="setup-link">open the app</a> on this device. To type it, the key is <code id="setup-key"></code>.</p>
+                <img id="setup-qr" alt="QR code for your authenticator app" width="220" height="220">
+                <label>The code that the app shows
+                    <input name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="10" required>
+                </label>
+                <button>Turn on</button>
+            </form>
+            <form id="two-factor-on" hidden>
+                <p>It is on. Recovery codes left: <strong id="recovery-left"></strong>.</p>
+                <label>To change it, enter a code
+                    <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="50" required>
+                </label>
+                <div class="actions">
+                    <button value="recovery-codes">New recovery codes</button>
+                    <button value="disable" class="quiet">Turn off</button>
+                </div>
+            </form>
+
             <button id="logout">Log out</button>
         </section>
     </main>

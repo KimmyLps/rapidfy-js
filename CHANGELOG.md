@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `twoFactor()` adds a second step to a login: codes from an app such as Google Authenticator, with a QR code to set it up and recovery codes for a lost phone, without extra packages. [How to use it](docs/login.md#two-step-login)
+- New projects from `npx rapidfy-js new` have it, for logins with a password, Google and GitHub. They have a new setting, `TWO_FACTOR_SECRET`. [How it works, and how to add it to a project you have](docs/project-structure.md#two-step-login)
 - `oauth()` logs people in with Google, GitHub or another service with OAuth 2.0, with PKCE and without extra packages. [How to use it](docs/login.md#login-with-google-and-github)
 - New projects from `npx rapidfy-js new` have it, with a login page. Put the keys of Google or GitHub into `.env` to turn it on. [How it works, and what happens if the email has an account](docs/project-structure.md#login-with-google-and-github)
 - In new projects, `npm run dev` and `npm test` use one connection to the small database. Several at the same time could mix up their queries, so that a test failed now and then. For a project you have, copy `scripts/with-database.js` and `tests/helpers.js`.

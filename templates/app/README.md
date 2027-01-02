@@ -1,6 +1,6 @@
 # {{name}}
 
-An API built with [RapidfyJS](https://github.com/KimmyLps/rapidfy-js), with login (also with Google and GitHub), emails, PostgreSQL and tests.
+An API built with [RapidfyJS](https://github.com/KimmyLps/rapidfy-js), with login (also with Google and GitHub, and in two steps), emails, PostgreSQL and tests.
 
 ```bash
 npm install
@@ -31,6 +31,7 @@ src/
   modules/
     accounts/      Register, log in, log out, confirm the email address, reset the password
     social-login/  Log in with Google and GitHub
+    two-factor/    Two-step login with codes from an app
     notes/         An example with an owner for each entry
 migrations/        Changes to the tables, in order
 public/            Files for the browser
@@ -73,9 +74,15 @@ If the email has an account already, people log in as before and then connect th
 
 `public/login.js` keeps the tokens in the tab, where every script of the page can read them. Before you load scripts of others, [keep the refresh token in a cookie](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/login.md#refresh-tokens-and-logout).
 
+## Two-step login
+
+Users with a confirmed email address can turn it on at `/login.html`. Their logins then also need a code from an app such as Google Authenticator, or a recovery code. [How it works, and how to help someone who has lost both](https://github.com/KimmyLps/rapidfy-js/blob/main/docs/project-structure.md#two-step-login)
+
+Keep a copy of `TWO_FACTOR_SECRET` in a safe place: without it, the codes of all apps are wrong. Another way to log in has to end with `logIn(userId)`, as in `accounts.routes.js`, and not with `auth.login()`, which skips the code.
+
 ## Go to production
 
-`.env.example` explains every setting. Set `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET` and, unless logins may end with every restart, `REDIS_URL`. To send emails, set `SMTP_URL`, `MAIL_FROM` and `APP_URL`; every email service shows its SMTP settings. Then run `npm ci --omit=dev` and `npm start`.
+`.env.example` explains every setting. Set `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `TWO_FACTOR_SECRET` and, unless logins may end with every restart, `REDIS_URL`. To send emails, set `SMTP_URL`, `MAIL_FROM` and `APP_URL`; every email service shows its SMTP settings. Then run `npm ci --omit=dev` and `npm start`.
 
 Or start everything with Docker. It takes the secrets from `.env`:
 

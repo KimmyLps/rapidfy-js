@@ -8,7 +8,7 @@ const socialLogins = require('./social-login.store');
  * Login with Google and GitHub. The provider sends people back to public/login.html, and the page sends what it got
  * to this API. So the tokens are in an answer like after any other login, and never in an address.
  */
-function socialLoginRoutes({ auth, limit, jobs, mailer, config }) {
+function socialLoginRoutes({ auth, logIn, limit, jobs, mailer, config }) {
     const router = rapidfyJs.Router({ prefix: '/auth/social', tags: ['Login with Google and GitHub'] });
     const providers = new Map(Object.entries(config.socialLogins).map(([provider, keys]) => [provider, rapidfyJs.oauth({
         ...keys, provider, secret: config.jwtSecret, callbackUrl: `${config.appUrl}/login.html`,
@@ -56,10 +56,10 @@ ${config.appUrl}/reset-password.html`,
 
     router.post('/:provider/login', {
         summary: 'Log in with what the provider sent back',
-        description: 'Creates an account for a new email address.',
+        description: 'Creates an account for a new email address. If the account needs a code, the answer only has a challenge for /auth/two-factor/login.',
         schema: { params, body: answer },
         responses: {
-            200: 'The user and tokens', 400: 'Cancelled or too old', 403: 'The email address is not confirmed there', 409: 'This email has an account already',
+            200: 'The user and tokens, or a challenge', 400: 'Cancelled or too old', 403: 'The email address is not confirmed there', 409: 'This email has an account already',
         },
     }, limit('social-login', config.loginRateLimit), async (req, res) => {
         const provider = providerOf(req);
@@ -68,7 +68,7 @@ ${config.appUrl}/reset-password.html`,
         if (problem === 'unverified') throw unverified(label);
         if (problem) throw new rapidfyJs.HttpError(409, `This email has an account already. Log in as before, then connect ${label} to it.`);
         if (connected) await tellOwner.add({ userId, label });
-        res.json({ data: { user: await accounts.findById(userId), ...await auth.login({ sub: userId }) } });
+        res.json({ data: await logIn(userId) });
     });
 
     router.post('/:provider/connect', {

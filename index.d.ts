@@ -908,6 +908,40 @@ declare namespace rapidfyJs {
         /** More parameters for the page of the provider, such as { prompt: 'select_account' }. */
         params?: Record<string, string>;
     }): OAuthLogin;
+    /** A key for an authenticator app. */
+    export interface TwoFactorKey {
+        /** For people who type it instead of scanning the code. Show it once, and do not store it. */
+        key: string;
+        /** Store this one. */
+        encryptedKey: string;
+        /** The address in the QR code. On a phone, a link to it opens the app. */
+        uri: string;
+        /** A data URL for the `src` of an image. */
+        qrCode: string;
+    }
+    export interface TwoFactor {
+        /** `account` is what the app shows next to the issuer, such as the email address. */
+        create(account: string): TwoFactorKey;
+        /** Returns the step of the code, or null if it is wrong. Accept a step only if it is higher than the last one of this user, so that a code works once. */
+        verify(code: string, encryptedKey: string): number | null;
+        /** A token that says that the password was right. It opens no route. The user can read the data, but not change it. */
+        createChallenge(data: any): string;
+        /** Returns the data, or throws an HttpError with status 401. */
+        readChallenge<Data = any>(challenge: string | null | undefined): Data;
+        /** 10 codes by default. Show the codes once, and store the hashes. */
+        createRecoveryCodes(count?: number): { codes: string[]; hashes: string[] };
+        /** The hash to look for. Delete it in the same query, so that a code works once. */
+        hashRecoveryCode(code: string): string;
+    }
+    /** The second step of a login: codes from an authenticator app, and recovery codes. */
+    export function twoFactor(options: {
+        /** The name of your application, which the app shows. */
+        issuer: string;
+        /** Encrypts the keys. At least 32 bytes. In a list, the first one encrypts and all of them decrypt. Users whose secret is lost cannot log in. */
+        secret: string | Buffer | Array<string | Buffer>;
+        /** Time to enter the code after the password; '5m' by default. */
+        challengeExpiresIn?: number | string;
+    }): TwoFactor;
     export function hashPassword(password: string): Promise<string>;
     /** Pass undefined as the hash when the user does not exist; the answer is false. */
     export function verifyPassword(password: string, hash: string | null | undefined): Promise<boolean>;
