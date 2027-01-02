@@ -38,7 +38,9 @@ test('one payment for two shops: each sees only its own order', async () => {
     assert.equal((await showPayment(buyer, payment)).status, 'pending');
     assert.equal((await market.answerPage(payment)).status, 200);
     await until(async () => (await showPayment(buyer, payment)).status === 'paid');
-    assert.match((await app.mail(buyer.email, '/orders')).text, /Cups {2}240\.00 baht[^]*Books {2}300\.00 baht/);
+    const { text } = await app.mail(buyer.email, '/orders');
+    assert.match(text, /^#\d+ {2}Cups {2}240\.00 baht$/m); // Which shop comes first differs.
+    assert.match(text, /^#\d+ {2}Books {2}300\.00 baht$/m);
 
     const mine = await market.orders(buyer);
     assert.deepEqual(mine.map(({ shopName, total }) => [shopName, total]).sort(), [['Books', 30000], ['Cups', 24000]]);
